@@ -1,4 +1,4 @@
-# ox-sqlite-attack
+# ox-sqlite-qa
 
 An attacking agent for Google Antigravity that hunts for behavior differences between ox-sqlite and the original SQLite, ranked by how likely real users are to hit them.
 
