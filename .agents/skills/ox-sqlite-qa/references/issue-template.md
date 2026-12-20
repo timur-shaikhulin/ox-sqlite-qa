@@ -1,7 +1,8 @@
 **Likelihood:** Feature F × Data D × Defaults S = N (`likelihood:LEVEL`)
 **SQLite version:** output of `select sqlite_source_id();`
 **ox-sqlite commit:** `git rev-parse --short HEAD` in the ox-sqlite repo
-**Found via:** rusqlite tests | sqlx | Diesel | SeaORM | sample DB | SQLite ticket | feature list
+**Found by check:** 1 oracle strength | 2 upstream tests | 3 fuzzing | 4 Rust-specific | 5 faults and scale | 6 variant hunt | 7 realistic attack
+**Refuted by a fresh agent:** attempted and failed (say in one line what it tried)
 
 ## Minimal reproduction
 
@@ -10,7 +11,7 @@
 ```
 
 ```sh
-scripts/diff_run.sh repro.sql
+scripts/diff_run.sh regressions/ISSUE.sql   # or the command that shows the bug
 ```
 
 ## Expected (original SQLite)
