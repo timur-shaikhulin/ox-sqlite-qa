@@ -1,0 +1,64 @@
+name: File issue
+
+# The only way a bug issue is created: the reproduction is rerun twice here, on Linux x64,
+# and the issue is opened only if the difference shows both times. The issue links to this log.
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: The symptom in plain words
+        required: true
+      body:
+        description: Path of the issue body file in the branch (from the issue template)
+        required: true
+      labels:
+        description: "Comma-separated: likelihood:high|medium|low and a category"
+        required: true
+      repro:
+        description: Path of the .sql reproduction in the branch
+        required: false
+      seed:
+        description: Path of a seed database, if the reproduction needs one
+        required: false
+      script:
+        description: "Instead of repro: path of a script under checks/ or candidates/ that exits non-zero while the bug exists"
+        required: false
+      cross:
+        description: Confirm with cross_check.sh instead of diff_run.sh
+        type: boolean
+        default: false
+      pr:
+        description: Number of the check's pull request, to comment the result on
+        required: false
+      found_run:
+        description: URL of the CI run that first showed the difference
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  file:
+    name: Confirm and file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-shells
+        with:
+          ox-repo: ${{ vars.OX_SQLITE_REPO }}
+          ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          IN_TITLE: ${{ inputs.title }}
+          IN_BODY: ${{ inputs.body }}
+          IN_LABELS: ${{ inputs.labels }}
+          IN_REPRO: ${{ inputs.repro }}
+          IN_SEED: ${{ inputs.seed }}
+          IN_SCRIPT: ${{ inputs.script }}
+          IN_CROSS: ${{ inputs.cross }}
+          IN_PR: ${{ inputs.pr }}
+          IN_FOUND_RUN: ${{ inputs.found_run }}
+        run: ci/file_issue_ci.sh

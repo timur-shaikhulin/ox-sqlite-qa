@@ -1,0 +1,35 @@
+name: Build both sqlite3 shells
+description: Builds the original sqlite3 shell and the same shell linked with ox-sqlite, on Linux x64
+inputs:
+  ox-repo:
+    description: owner/name of the ox-sqlite repository
+    required: true
+  ox-token:
+    description: token that can read it (empty once it is public)
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] || { echo "::error::QA runs on Linux x64 only"; exit 1; }
+        sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null
+    - uses: actions/cache@v4
+      with:
+        path: build/src
+        key: sqlite-src-${{ hashFiles('ci/versions.env') }}
+    - shell: bash
+      run: ci/build_orig.sh san
+    - shell: bash
+      env:
+        OX_SQLITE_REPO: ${{ inputs.ox-repo }}
+        OX_SQLITE_TOKEN: ${{ inputs.ox-token }}
+      run: ci/build_ox.sh
+    - shell: bash
+      run: |
+        {
+          echo "ORIG_SQLITE3=$PWD/build/orig/sqlite3"
+          echo "ORIG_SQLITE3_SAN=$PWD/build/orig-san/sqlite3"
+          echo "OX_SQLITE3=$PWD/build/ox/sqlite3"
+        } >>"$GITHUB_ENV"

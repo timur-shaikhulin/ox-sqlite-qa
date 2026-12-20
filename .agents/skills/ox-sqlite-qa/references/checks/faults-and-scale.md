@@ -1,5 +1,7 @@
 # Check 5: failures and large databases
 
+> Everything on this page runs in CI on Linux x64, from `checks/NAME/run.sh` of the check's pull request (see SKILL.md). Nothing here is run on your machine. One pull request covers one bounded part of this page; long jobs are split so each stays under 5 hours.
+
 **Question:** what happens when memory, the disk or the power fails, and when the database gets big? SQLite spends a large part of its testing here. These bugs lose users' data.
 
 ## Each engine reads the other's files

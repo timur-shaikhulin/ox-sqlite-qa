@@ -1,5 +1,7 @@
 # Check 4: where Rust behaves differently from C
 
+> Everything on this page runs in CI on Linux x64, from `checks/NAME/run.sh` of the check's pull request (see SKILL.md). Nothing here is run on your machine. One pull request covers one bounded part of this page; long jobs are split so each stays under 5 hours.
+
 **Question:** which behaviors changed just because the code is now Rust? In another Rust rewrite of SQLite, most bugs found by its simulator were plain panics, and the largest group was in the B-tree.
 
 ## Panics

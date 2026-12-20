@@ -1,0 +1,1 @@
+Scenarios being tried by an open pull request, one statement per line. CI runs them on both engines and shrinks the ones that differ. Before merging, each goes to regressions/ISSUE_NUMBER.sql (a bug), to corpus/kept/ (worth keeping) or is deleted.

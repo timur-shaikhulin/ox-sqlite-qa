@@ -1,0 +1,78 @@
+name: QA
+
+# Every check of ox-sqlite runs here, on Linux x64, and nowhere else.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    name: Harness self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3 >/dev/null
+      - run: ci/selftest.sh
+
+  suite:
+    name: Suite
+    # Secrets are never given to pull requests from forks, so those stop here.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
+      OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/build-shells
+        with:
+          ox-repo: ${{ vars.OX_SQLITE_REPO }}
+          ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
+      - run: ci/run_suite.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: results
+          if-no-files-found: ignore
+          retention-days: 30
+
+  merge-gate:
+    name: Merge gate
+    if: github.event_name == 'pull_request'
+    needs: [selftest, suite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: results
+          path: results
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: ci/merge_gate.sh

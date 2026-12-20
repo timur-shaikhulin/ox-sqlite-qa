@@ -1,5 +1,7 @@
 # Check 7: what real Rust users hit first
 
+> Everything on this page runs in CI on Linux x64, from `checks/NAME/run.sh` of the check's pull request (see SKILL.md). Nothing here is run on your machine. One pull request covers one bounded part of this page; long jobs are split so each stays under 5 hours.
+
 **Question:** which bugs will the first users run into? Work from realistic use outward, in this order.
 
 1. **Rust users' code paths.** The test suites of rusqlite, sqlx (sqlite), Diesel and SeaORM, built against the original library and against ox-sqlite (`SQLITE3_LIB_DIR` and `SQLITE3_INCLUDE_DIR` for `libsqlite3-sys`). Compare outcomes test by test. Also collect the SQL these crates generate (migrations, upserts, pagination, JSON) as seeds.

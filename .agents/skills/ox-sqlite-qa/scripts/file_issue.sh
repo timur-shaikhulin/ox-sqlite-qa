@@ -7,7 +7,10 @@
 #   file_issue.sh --title T --body BODY.md --command "CMD" --label L [--label L ...]
 #     --repro    confirmed when diff_run.sh reports DIFF twice in a row (or cross_check.sh, with --cross)
 #     --command  confirmed when CMD exits non-zero twice in a row (for bugs with no shell repro)
-# Env: QA_REPO (default timur-shaikhulin/ox-sqlite-qa), DRY_RUN=1 to stop before creating.
+# Issues are created only from CI (GitHub Actions), by the "File issue" workflow.
+# Env: QA_REPO (default timur-shaikhulin/ox-sqlite-qa), DRY_RUN=1 to stop before creating,
+#      ISSUE_FOOTER (text appended to the body, e.g. links to the CI logs).
+#      The harness output of the confirming run is always appended.
 # Exit: 0 created (or would create), 1 not confirmed, 2 usage or harness error
 
 set -u
@@ -51,6 +54,9 @@ confirm_once() {
     return 0
   fi
 }
+if [ "${DRY_RUN:-0}" != 1 ] && [ "${GITHUB_ACTIONS:-}" != true ]; then
+  echo "Issues are created only from CI: run the 'File issue' workflow (gh workflow run file-issue.yml ...)." >&2; exit 2
+fi
 for attempt in 1 2; do
   confirm_once >/tmp/file_issue.$$.log 2>&1; rc=$?
   if [ $rc -ne 1 ]; then
@@ -62,10 +68,18 @@ for attempt in 1 2; do
     rm -f /tmp/file_issue.$$.log; exit $([ $rc -eq 0 ] || [ $rc -eq 3 ] && echo 1 || echo 2)
   fi
 done
-rm -f /tmp/file_issue.$$.log
 echo "CONFIRMED twice."
+full=$(mktemp)
+{
+  cat "$body"
+  printf '\n## Harness output\n\n```\n'
+  sed -e 's#/tmp/tmp\.[A-Za-z0-9]*##g' /tmp/file_issue.$$.log | head -n 80
+  printf '```\n'
+  [ -n "${ISSUE_FOOTER:-}" ] && printf '\n%s\n' "$ISSUE_FOOTER"
+} >"$full"
+rm -f /tmp/file_issue.$$.log
 
-args=(--repo "$QA_REPO" --title "$title" --body-file "$body")
+args=(--repo "$QA_REPO" --title "$title" --body-file "$full")
 for l in "${labels[@]}"; do args+=(--label "$l"); done
-if [ "${DRY_RUN:-0}" = 1 ]; then echo "DRY_RUN: gh issue create ${args[*]}"; exit 0; fi
+if [ "${DRY_RUN:-0}" = 1 ]; then echo "DRY_RUN: gh issue create ${args[*]}"; echo "--- body:"; cat "$full"; exit 0; fi
 gh issue create "${args[@]}"

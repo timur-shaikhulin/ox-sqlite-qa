@@ -1,4 +1,4 @@
 # Coverage
 
-One line per attack session: date, scenarios run, seed sources covered, issues opened or commented on.
+One line per merged check: date, pull request, check, volume run in CI, issues opened or commented on. Also the last examined commits of ox-sqlite and SQLite (for check 6).
 
