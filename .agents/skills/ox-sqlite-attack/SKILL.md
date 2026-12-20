@@ -1,6 +1,6 @@
 ---
 name: ox-sqlite-attack
-description: Attack the translated ox-sqlite against the original SQLite to find behavior differences that real users are likely to hit. Use for differential testing, hunting divergences, minimizing repros and ranking findings of ox-sqlite.
+description: Attack the translated ox-sqlite against the original SQLite, find behavior differences that real users are likely to hit, and file each as a GitHub issue with a minimal repro, expected and actual result. Use for differential testing and bug hunting in ox-sqlite.
 ---
 
 # Attacking ox-sqlite
@@ -18,14 +18,17 @@ Two `sqlite3` shells of the same SQLite version must exist:
 
 Both must use the same compile options as rusqlite's `bundled` build. If either variable is unset or the versions differ (`select sqlite_version(), sqlite_source_id();`), stop and report it.
 
+The `gh` CLI must be signed in with access to `timur-shaikhulin/ox-sqlite-qa` (`gh auth status`). If it is not, stop and report it: never paste a token anywhere.
+
 Run one scenario with `scripts/diff_run.sh SCENARIO.sql [SEED.db]`. It runs the script on both shells in fresh folders and compares stdout, stderr, exit code, every file left in the folder (by SHA-256) and run time. Exit codes: 0 same, 1 different, 3 flaky (the original disagrees with itself), 2 harness error.
 
 ## Hard rules
 
-- Never edit ox-sqlite, the translator, the mappings or the oracles. Your output is findings only.
+- Never edit ox-sqlite, the translator, the mappings or the oracles. Your output is GitHub issues only.
+- Report only differences you reproduced. Never open an issue for a guess, a suspicion or a flaky run.
 - Never mark a scenario as passing by changing what is compared.
 - Avoid nondeterminism in scenarios: no `random()`, `randomblob()`, `'now'`, `changes()` across connections, or `ORDER BY`-less queries whose order is not defined. If the harness says flaky, fix the scenario, not the comparison.
-- Do not drop an exotic finding. Record it with a low score.
+- Do not drop an exotic bug. Report it with `likelihood:low`.
 
 ## Where scenarios come from
 
@@ -47,21 +50,31 @@ Change a seed the way a user's data or app would, one step at a time:
 
 Prefer areas where the translation is riskiest: integer overflow and casts, varints, float formatting and parsing (`printf`, `CAST`, `round`), string and blob lengths, page and record encoding, out-of-memory paths, and structs recently moved from byte storage to real Rust structs. Read the latest translator and mapping changes (git log) and aim there first.
 
-## Recording a finding
+## Reporting a bug as an issue
 
-For every difference:
+Every confirmed difference becomes one GitHub issue in `timur-shaikhulin/ox-sqlite-qa`, created with the `gh` CLI. Nothing else counts as reported.
 
-1. Rerun it to confirm. Then minimize: delete statements and shrink data while the difference stays.
-2. Score it from 1 to 3 on each axis:
+1. **Confirm.** Rerun the scenario. A flaky result is not a bug.
+2. **Minimize.** Delete statements and shrink data while the difference stays, until removing anything more makes it go away. The repro must be self-contained: build the data with SQL in the script rather than a seed file whenever possible. For a bug found through a Rust crate's tests, reduce it to SQL for the shell if you can, and otherwise to the shortest Rust snippet with rusqlite.
+3. **Get expected and actual.** Run the minimized repro with `KEEP=1 scripts/diff_run.sh`. Expected is what the original SQLite printed, returned or wrote. Actual is what ox-sqlite did. Copy them verbatim from the harness output, trimmed to the lines that differ plus a little context.
+4. **Score** from 1 to 3 on each axis:
    - **Feature**: how common is the feature among Rust users (3 = everyday CRUD, 1 = rare pragma).
    - **Data**: how ordinary is the input (3 = typical data, 1 = hand-crafted or corrupted file).
    - **Defaults**: are settings default (3 = defaults, 1 = unusual options).
-   The product (1 to 27) is the likelihood score.
-3. Check for duplicates in `findings/` by symptom and minimized SQL before creating a new one.
-4. Write `findings/NNN-short-slug/` with `repro.sql` (and `seed.db` if needed), and `README.md` from `references/finding-template.md`.
+   The product (1 to 27) is the likelihood: 18 or more is `likelihood:high`, 8 to 17 `likelihood:medium`, 7 or less `likelihood:low`.
+5. **Check for duplicates** among open and closed issues:
+   `gh issue list --repo timur-shaikhulin/ox-sqlite-qa --state all --label bug --search "KEYWORDS" --limit 50`
+   Search by the SQL feature and the symptom. If it is the same bug, add the new repro as a comment on that issue (`gh issue comment`) instead of opening another. If a closed issue reappears, comment on it and say that it regressed.
+6. **Create the issue.** Fill `references/issue-template.md` into a temporary file, then:
+   `gh issue create --repo timur-shaikhulin/ox-sqlite-qa --title "TITLE" --label bug --label likelihood:LEVEL --label CATEGORY --body-file FILE`
+   The title states the symptom in plain words, e.g. `printf('%.3f') rounds 1/3 to 0.334`. CATEGORY is one of `wrong-result`, `error-differs`, `crash`, `file-differs`, `performance`.
+7. **Seed file, only if unavoidable.** Commit it as `repros/ISSUE_NUMBER/seed.db`, push, and link it in a comment on the issue.
 
-Slowdowns count as findings when ox-sqlite takes more than 3x the original on a scenario where the original takes at least 50 ms. Record them with the category `performance`.
+Slowdowns count as bugs when ox-sqlite takes more than 3x the original on a scenario where the original takes at least 50 ms. Use the category `performance`, and put both timings in expected and actual.
+
+Never put secrets, tokens, local usernames or private paths into an issue.
 
 ## Finishing a session
 
-End with `findings/SUMMARY.md`: findings of this session sorted by score, how many scenarios ran, which seed sources were covered, and which were not reached. Keep it short: it is read by the product owner, not by developers.
+1. Update `coverage.md` at the repository root: one line per session with the date, the number of scenarios run, the seed sources covered and the issues opened or commented on. Commit and push it.
+2. End with a short summary for the product owner: issues of this session sorted by likelihood, with their numbers and titles, and which seed sources were not reached.

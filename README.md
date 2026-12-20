@@ -1,6 +1,6 @@
 # ox-sqlite-qa
 
-An attacking agent for Google Antigravity that hunts for behavior differences between ox-sqlite and the original SQLite, ranked by how likely real users are to hit them.
+An attacking agent for Google Antigravity that hunts for behavior differences between ox-sqlite and the original SQLite, and files each one as an issue in this repository, ranked by how likely real users are to hit it.
 
 ## Contents
 
@@ -8,7 +8,7 @@ An attacking agent for Google Antigravity that hunts for behavior differences be
 |---|---|
 | `.agents/skills/ox-sqlite-attack/SKILL.md` | The tester's role, rules, scenario sources and scoring |
 | `.agents/skills/ox-sqlite-attack/scripts/diff_run.sh` | Runs one SQL scenario on both shells and compares output, errors, exit code, file bytes and time |
-| `.agents/skills/ox-sqlite-attack/references/finding-template.md` | Template for each finding |
+| `.agents/skills/ox-sqlite-attack/references/issue-template.md` | Body of each bug issue: minimal repro, expected, actual |
 | `.agents/workflows/attack-ox-sqlite.md` | The `/attack-ox-sqlite` slash command: one attack session |
 
 ## Setup
@@ -24,9 +24,15 @@ An attacking agent for Google Antigravity that hunts for behavior differences be
    export OX_SQLITE3=/path/to/ox/sqlite3
    ```
 
-4. Check the harness: `echo 'select 1;' > /tmp/s.sql && .agents/skills/ox-sqlite-attack/scripts/diff_run.sh /tmp/s.sql` should print `SAME`.
-5. Run `/attack-ox-sqlite` in Antigravity. Findings land in `findings/`, with a short `findings/SUMMARY.md` per session.
+4. Sign in the `gh` CLI with access to this repository (`gh auth login`, then `gh auth status`).
+5. Check the harness: `echo 'select 1;' > /tmp/s.sql && .agents/skills/ox-sqlite-attack/scripts/diff_run.sh /tmp/s.sql` should print `SAME`.
+6. Run `/attack-ox-sqlite` in Antigravity. Each bug becomes an issue labelled `bug`, `likelihood:high|medium|low` and a category; `coverage.md` records what each session covered.
 
 ## Harness exit codes
 
 `0` same, `1` different, `2` harness error, `3` flaky (the original disagrees with itself).
+
+## Labels
+
+- `likelihood:high` (score 18–27), `likelihood:medium` (8–17), `likelihood:low` (1–7): how likely real users are to hit the bug.
+- `wrong-result`, `error-differs`, `crash`, `file-differs`, `performance`: what kind of difference.
