@@ -60,7 +60,7 @@ rm -rf "$work/oom"
 
 tinyfs_mounted=0
 mkdir -p "$work/tinyfs"
-if sudo -n mount -t tmpfs -o size=256K tmpfs "$work/tinyfs" 2>/dev/null; then
+if sudo -n mount -t tmpfs -o size=512K tmpfs "$work/tinyfs" 2>/dev/null; then
   sudo -n chmod 1777 "$work/tinyfs" 2>/dev/null || true
   tinyfs_mounted=1
 fi
@@ -301,24 +301,33 @@ def run_diskfull_case(tag, mode_sql, test_dir_o, test_dir_x, fsize_limit=None):
     with tempfile.TemporaryDirectory(dir=work_dir) as base_td:
         bp = pathlib.Path(base_td)
         run_cli(orig_bin, bp, "test.db", setup_sql)
-        # Ensure clean dirs
-        for d in (test_dir_o, test_dir_x):
-            for p in list(d.iterdir()):
-                if p.is_file():
-                    p.unlink()
+        # Run orig then ox sequentially so each gets the full constrained dir (matters on tiny tmpfs)
+        for p in list(test_dir_o.iterdir()):
+            if p.is_file():
+                p.unlink()
         copy_db_set(bp, test_dir_o, "test.db")
-        copy_db_set(bp, test_dir_x, "test.db")
         ro = run_cli(orig_bin, test_dir_o, "test.db", overflow_sql, timeout=60, fsize_limit=fsize_limit)
+        rec_o = bp / "rec_o"
+        rec_o.mkdir()
+        copy_db_set(test_dir_o, rec_o, "test.db")
+        for p in list(test_dir_o.iterdir()):
+            if p.is_file():
+                p.unlink()
+
+        for p in list(test_dir_x.iterdir()):
+            if p.is_file():
+                p.unlink()
+        copy_db_set(bp, test_dir_x, "test.db")
         rx = run_cli(ox_bin, test_dir_x, "test.db", overflow_sql, timeout=60, fsize_limit=fsize_limit)
+        rec_x = bp / "rec_x"
+        rec_x.mkdir()
+        copy_db_set(test_dir_x, rec_x, "test.db")
+        for p in list(test_dir_x.iterdir()):
+            if p.is_file():
+                p.unlink()
+
         co = err_class(ro[0], ro[2])
         cx = err_class(rx[0], rx[2])
-        # Copy off constrained FS for recovery check
-        rec_o = bp / "rec_o"
-        rec_x = bp / "rec_x"
-        rec_o.mkdir()
-        rec_x.mkdir()
-        copy_db_set(test_dir_o, rec_o, "test.db")
-        copy_db_set(test_dir_x, rec_x, "test.db")
         check = "PRAGMA integrity_check;\nSELECT count(*), sum(id) FROM t;\n"
         chk_o = run_cli(orig_bin, rec_o, "test.db", check, timeout=60)
         chk_x = run_cli(orig_bin, rec_x, "test.db", check, timeout=60)
@@ -349,22 +358,32 @@ if tinyfs_mounted:
     dx.mkdir(exist_ok=True)
     for jm in ("DELETE", "WAL"):
         run_diskfull_case(f"tmpfs_{jm}", jm, do, dx, fsize_limit=None)
-    # VACUUM on tiny tmpfs
+    # VACUUM on tiny tmpfs (100 * 4KB = ~400KB > 512KB/2 so VACUUM temp copy hits ENOSPC)
     with tempfile.TemporaryDirectory(dir=work_dir) as bp_s:
         bp = pathlib.Path(bp_s)
-        run_cli(orig_bin, bp, "test.db", "PRAGMA page_size=4096; CREATE TABLE t(id INT PRIMARY KEY, p BLOB); WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r WHERE n<=40) INSERT INTO t SELECT n, zeroblob(4000) FROM r;")
-        for d in (do, dx):
-            for p in list(d.iterdir()):
-                if p.is_file():
-                    p.unlink()
+        run_cli(orig_bin, bp, "test.db", "PRAGMA page_size=4096; CREATE TABLE t(id INT PRIMARY KEY, p BLOB); WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r WHERE n<=80) INSERT INTO t SELECT n, zeroblob(4000) FROM r;")
+        for p in list(do.iterdir()):
+            if p.is_file():
+                p.unlink()
         copy_db_set(bp, do, "test.db")
-        copy_db_set(bp, dx, "test.db")
         ro = run_cli(orig_bin, do, "test.db", "VACUUM;", timeout=60)
+        for p in list(do.iterdir()):
+            if p.is_file():
+                p.unlink()
+
+        for p in list(dx.iterdir()):
+            if p.is_file():
+                p.unlink()
+        copy_db_set(bp, dx, "test.db")
         rx = run_cli(ox_bin, dx, "test.db", "VACUUM;", timeout=60)
-        co, cx = err_class(ro[0], ro[2]), err_class(rx[0], rx[2])
         rec_x = bp / "rec_x"
         rec_x.mkdir()
         copy_db_set(dx, rec_x, "test.db")
+        for p in list(dx.iterdir()):
+            if p.is_file():
+                p.unlink()
+
+        co, cx = err_class(ro[0], ro[2]), err_class(rx[0], rx[2])
         chk_x = run_cli(orig_bin, rec_x, "test.db", "PRAGMA integrity_check;\nSELECT count(*) FROM t;\n", timeout=60)
         verdict = "PANIC" if cx == "PANIC" else ("CORRUPT" if not chk_x[1].startswith(b"ok\n") else ("SAME" if co == cx else "ERR_CLASS_DIFF"))
         if verdict != "SAME":
