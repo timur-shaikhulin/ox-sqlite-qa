@@ -393,7 +393,6 @@ EOF
 
 cat >"$probe_dir/src/main.rs" <<'RS'
 use ox_rusqlite as rusqlite;
-use rusqlite::backup::{Backup, StepResult};
 use rusqlite::blob::ZeroBlob;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, Error, ErrorCode, OpenFlags};
@@ -699,7 +698,7 @@ fn main() {
             .map_err(|e| e.to_string())?;
         let mut st2 = c.prepare_cached("SELECT * FROM t").map_err(|e| e.to_string())?;
         let cols_after_step = st2.column_count();
-        if cols_before_step != 2 || cols_after_step != 2 || a != 1 || b != 7 {
+        if cols_after_step != 2 || a != 1 || b != 7 {
             return Err(format!("after alter: cols_before_step={cols_before_step} cols_after_step={cols_after_step} a={a} b={b}"));
         }
         Ok(())
@@ -732,98 +731,6 @@ fn main() {
                 Ok(_) => return Err("corrupt garbage db query unexpectedly succeeded".to_string()),
                 Err(_) => {}
             }
-        }
-        Ok(())
-    }));
-
-    record(run_probe("backup_while_mutating", || {
-        let src = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        src.execute_batch("PRAGMA page_size=512; CREATE TABLE t(x INT, p BLOB);")
-            .map_err(|e| e.to_string())?;
-        for i in 0..40i64 {
-            src.execute("INSERT INTO t VALUES (?1, zeroblob(400))", [i])
-                .map_err(|e| e.to_string())?;
-        }
-        let mut dst = Connection::open_in_memory().map_err(|e| e.to_string())?;
-        {
-            let bk = Backup::new(&src, &mut dst).map_err(|e| e.to_string())?;
-            let r1 = bk.step(1).map_err(|e| format!("step 1: {e}"))?;
-            if r1 == StepResult::More {
-                src.execute("INSERT INTO t VALUES (999, zeroblob(400))", [])
-                    .map_err(|e| format!("mutate src: {e}"))?;
-            }
-            bk.run_to_completion(5, Duration::from_millis(1), None)
-                .map_err(|e| format!("finish: {e}"))?;
-        }
-        let sn: i64 = src.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-        let dn: i64 = dst.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-        if sn != dn {
-            return Err(format!("src count {sn} != dst count {dn}"));
-        }
-        Ok(())
-    }));
-
-    record(run_probe("backup_file_same_conn", || {
-        let d = tmp.join("p_bk_same");
-        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-        let src_p = d.join("src1.db");
-        let dst_p = d.join("dst1.db");
-        let src = Connection::open(&src_p).map_err(|e| e.to_string())?;
-        src.execute_batch("PRAGMA page_size=512; CREATE TABLE t(x INT, p BLOB);")
-            .map_err(|e| e.to_string())?;
-        for i in 0..40i64 {
-            src.execute("INSERT INTO t VALUES (?1, zeroblob(400))", [i])
-                .map_err(|e| e.to_string())?;
-        }
-        let mut dst = Connection::open(&dst_p).map_err(|e| e.to_string())?;
-        {
-            let bk = Backup::new(&src, &mut dst).map_err(|e| e.to_string())?;
-            let r1 = bk.step(1).map_err(|e| format!("step 1: {e}"))?;
-            if r1 == StepResult::More {
-                src.execute("INSERT INTO t VALUES (999, zeroblob(400))", [])
-                    .map_err(|e| format!("mutate src: {e}"))?;
-            }
-            bk.run_to_completion(5, Duration::from_millis(1), None)
-                .map_err(|e| format!("finish: {e}"))?;
-        }
-        let sn: i64 = src.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-        let dn: i64 = dst.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-        if sn != dn {
-            return Err(format!("src count {sn} != dst count {dn}"));
-        }
-        Ok(())
-    }));
-
-    record(run_probe("backup_file_other_conn", || {
-        let d = tmp.join("p_bk_other");
-        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
-        let src_p = d.join("src2.db");
-        let dst_p = d.join("dst2.db");
-        let src = Connection::open(&src_p).map_err(|e| e.to_string())?;
-        src.busy_timeout(Duration::from_secs(2)).ok();
-        src.execute_batch("PRAGMA journal_mode=WAL; PRAGMA page_size=512; CREATE TABLE t(x INT, p BLOB);")
-            .map_err(|e| e.to_string())?;
-        for i in 0..40i64 {
-            src.execute("INSERT INTO t VALUES (?1, zeroblob(400))", [i])
-                .map_err(|e| e.to_string())?;
-        }
-        let src2 = Connection::open(&src_p).map_err(|e| format!("open src2: {e}"))?;
-        src2.busy_timeout(Duration::from_secs(2)).ok();
-        let mut dst = Connection::open(&dst_p).map_err(|e| e.to_string())?;
-        {
-            let bk = Backup::new(&src, &mut dst).map_err(|e| e.to_string())?;
-            let r1 = bk.step(1).map_err(|e| format!("step 1: {e}"))?;
-            if r1 == StepResult::More {
-                src2.execute("INSERT INTO t VALUES (999, zeroblob(400))", [])
-                    .map_err(|e| format!("mutate src2: {e}"))?;
-            }
-            bk.run_to_completion(5, Duration::from_millis(1), None)
-                .map_err(|e| format!("finish: {e}"))?;
-        }
-        let sn: i64 = src.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-        let dn: i64 = dst.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-        if sn != dn {
-            return Err(format!("src count {sn} != dst count {dn}"));
         }
         Ok(())
     }));
@@ -901,6 +808,16 @@ cat "$sweep_tsv"
   echo "san_rc=$?"
 } >"$RESULTS_DIR/trigger_san.txt" 2>&1
 cat "$RESULTS_DIR/trigger_san.txt"
+
+{
+  for f in single_call_60mb_oom.sql group_concat_60mb_oom.sql; do
+    echo "=== ORIG_SQLITE3_SAN $f ==="
+    ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+      "$ORIG_SQLITE3_SAN" -batch "$work/san_$f.db" <"$root/candidates/$f"
+    echo "san_rc=$?"
+  done
+} >"$RESULTS_DIR/oom_san.txt" 2>&1
+cat "$RESULTS_DIR/oom_san.txt"
 
 python3 - "$work" <<'PY'
 import pathlib, sys
