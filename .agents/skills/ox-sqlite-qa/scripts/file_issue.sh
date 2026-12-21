@@ -79,7 +79,9 @@ full=$(mktemp)
 } >"$full"
 rm -f /tmp/file_issue.$$.log
 
-args=(--repo "$QA_REPO" --title "$title" --body-file "$full")
+# (a bug of the product is an issue of the ox-sqlite repository when CI has a token for it:
+# BUG_REPO with BUG_TOKEN as GH_TOKEN; else here, to be moved)
+args=(--repo "${BUG_REPO:-$QA_REPO}" --title "$title" --body-file "$full")
 for l in "${labels[@]}"; do args+=(--label "$l"); done
 if [ "${DRY_RUN:-0}" = 1 ]; then echo "DRY_RUN: gh issue create ${args[*]}"; echo "--- body:"; cat "$full"; exit 0; fi
 gh issue create "${args[@]}"

@@ -9,6 +9,10 @@ on:
   schedule:
     - cron: "17 1 * * *"
   workflow_dispatch:
+    inputs:
+      ox_ref:
+        description: "the ox-sqlite branch, tag or commit to test (default: main); a release's pull request is checked by its commit"
+        required: false
 
 permissions:
   contents: read
@@ -36,6 +40,7 @@ jobs:
     env:
       OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
       OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
+      OX_SQLITE_REF: ${{ inputs.ox_ref || 'main' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,5 +79,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          BUG_REPO: ${{ vars.OX_SQLITE_REPO }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: ci/merge_gate.sh

@@ -16,7 +16,7 @@ ensure_src() {
   fi
 }
 
-lib_stamp=$({ gcc --version | head -n 1; cat ci/versions.env ci/sqlite-flags.txt; } | sha256sum | awk '{print $1}')
+lib_stamp=$({ gcc --version | head -n 1; echo "$SQLITE_YEAR $SQLITE_VERNUM"; cat ci/versions.env ci/sqlite-flags.txt; } | sha256sum | awk '{print $1}')
 mkdir -p build/orig
 if [ -f build/orig/libsqlite3_orig.a ] && [ "$(cat build/orig/.lib.stamp 2>/dev/null || true)" = "$lib_stamp" ]; then
   echo "Using cached build/orig/libsqlite3_orig.a"

@@ -51,7 +51,8 @@ jobs:
           ox-repo: ${{ vars.OX_SQLITE_REPO }}
           ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
       - env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.BUG_TOKEN || github.token }}
+          BUG_REPO: ${{ secrets.BUG_TOKEN && vars.OX_SQLITE_REPO || '' }}
           IN_TITLE: ${{ inputs.title }}
           IN_BODY: ${{ inputs.body }}
           IN_LABELS: ${{ inputs.labels }}
