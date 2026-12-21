@@ -11,7 +11,7 @@ Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap
 | 2a | SQLite's tests: sqllogictest | upstream-tests.md | todo | | |
 | 2b | SQLite's tests: fuzzcheck corpus | upstream-tests.md | todo | | |
 | 2c | SQLite's tests: TCL suite | upstream-tests.md | todo | | |
-| 4 | Rust-specific: panics, integer and text semantics, Miri and sanitizers | rust-specific.md | todo | | |
+| 4 | Rust-specific: panics, integer and text semantics, Miri and sanitizers | rust-specific.md | done | 2026-12-21 | 14/14 overflow-checked+debug-assertions SAME, 13/13 TZ SAME, 8/8 FS SAME, 12/12 ox-rusqlite probes PASS; filed #4 (`likelihood:high`, single-call >~55 MiB `SQLITE_NOMEM`) (run 50747126583) |
 | 7 | Realistic attack: rusqlite, sqlx, Diesel, SeaORM, real database files | realistic-attack.md | todo | | |
 | 5 | Failures and scale: cross-check, past 1 GB, out of memory, I/O errors, crash | faults-and-scale.md | todo | | |
 | 6 | Variant hunt on every change of SQLite, the translator or the mappings | variant-hunt.md | continuous | | |
