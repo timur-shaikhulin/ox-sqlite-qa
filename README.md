@@ -1,4 +1,8 @@
-# ox-sqlite-qa
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ox-sqlite-qa-lockup-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/ox-sqlite-qa-lockup-light.svg">
+  <img alt="ox-sqlite-qa" src="assets/ox-sqlite-qa-lockup-light.svg" width="300">
+</picture>
 
 Quality assurance of ox-sqlite, the Rust crate machine-translated from SQLite. An agent (Google Antigravity) hunts for behavior differences from the original SQLite and files each confirmed one as an issue here, with a minimal reproduction, the expected and the actual result, and links to the CI logs. It never fixes anything.
 
@@ -30,7 +34,7 @@ Quality assurance of ox-sqlite, the Rust crate machine-translated from SQLite. A
 ## What CI does on every push
 
 1. **Harness self-test** (`ci/selftest.sh`): the comparison tools must catch differences planted by fake engines. Needs no secrets.
-2. **Suite** (`ci/run_suite.sh`): builds the original `sqlite3` shell and the same `shell.c` linked with ox-sqlite, runs every scenario in `regressions/`, `corpus/` and `candidates/` on both, cross-checks the database files, shrinks differing candidates, and runs the check scripts the pull request touches. Results are in the job summary and the `results` artifact.
+2. **Suite** (`ci/run_suite.sh`): builds the original SQLite C engine and `ox-sqlite` through the shared dual-backend Rust driver (`ci/qa-shell/`) with multi-tier GitHub Actions caching (`sqlite-orig`, `cargo-registry`, and `qa-shell`), runs every scenario in `regressions/`, `corpus/` and `candidates/` on both, cross-checks the database files, shrinks differing candidates, and runs the check scripts the pull request touches. Results are in the job summary and the `results` artifact.
 3. **Merge gate** (`ci/merge_gate.sh`): fails while any difference is untriaged, anything is flaky, a check script failed, the pull request does not say `Goal reached: yes`, or its `Issues:` line is missing or wrong.
 
 It also runs every night on `main`, with the check scripts marked `NIGHTLY`.
@@ -56,7 +60,7 @@ It also runs every night on `main`, with the check scripts marked `NIGHTLY`.
 1. **Actions variable** `OX_SQLITE_REPO`: `owner/name` of the ox-sqlite repository (Settings → Secrets and variables → Actions → Variables).
 2. **Actions secret** `OX_SQLITE_TOKEN`: a fine-grained token with read-only "Contents" access to that one repository. Not needed once ox-sqlite is public.
 3. **Branch protection** on `main`: require a pull request and the status checks `Harness self-test`, `Suite` and `Merge gate`. This is what makes the merge rule impossible to skip.
-4. `ci/versions.env`: the SQLite version ox-sqlite was translated from, the ox-sqlite branch, and how its C-interface library is built. `ci/sqlite-flags.txt`: the compile options it was translated with. Getting these right is check 0.
+4. `ci/versions.env`: the SQLite version ox-sqlite was translated from, the ox-sqlite branch, and the crate directory (`OX_CRATE_DIR`) built with `ci/qa-shell/`. `ci/sqlite-flags.txt`: the compile options it was translated with. Getting these right is check 0.
 5. In Antigravity: open this repository as the workspace, sign in `gh` (`gh auth login`), run `/qa-next`. Do not add `.agents/` to `.gitignore`.
 
 This repository is public: issues, reports, pull requests and CI logs are visible to everyone. Nothing from a private repository may be copied into them.
