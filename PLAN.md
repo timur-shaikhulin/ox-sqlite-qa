@@ -13,7 +13,7 @@ Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap
 | 2c | SQLite's tests: TCL suite | upstream-tests.md | todo | | |
 | 4 | Rust-specific: panics, integer and text semantics, Miri and sanitizers | rust-specific.md | done | 2026-12-21 | 14/14 overflow-checked+debug-assertions SAME, 13/13 TZ SAME, 8/8 FS SAME, 12/12 ox-rusqlite probes PASS; filed #4 (`likelihood:high`, single-call >~55 MiB `SQLITE_NOMEM`) (run 50747126583) |
 | 7 | Realistic attack: rusqlite, sqlx, Diesel, SeaORM, real database files | realistic-attack.md | todo | | |
-| 5 | Failures and scale: cross-check, past 1 GB, out of memory, I/O errors, crash | faults-and-scale.md | todo | | |
+| 5 | Failures and scale: cross-check, past 1 GB, out of memory, I/O errors, crash | faults-and-scale.md | done | 2026-12-21 | >1G/>2G/>4G (4.41 GB) cross-check 12/12 SAME, 27/27 page-size/80MB-VACUUM exact SHA-256 SAME, 72/72 `hard_heap_limit64` OOM SAME, 11/11 `tmpfs` ENOSPC/`RLIMIT_FSIZE` SAME, 3+20 hot-journal & 1+150 corrupted-WAL & 2 mmap SAME; 0 findings (run 50824547384) |
 | 6 | Variant hunt on every change of SQLite, the translator or the mappings | variant-hunt.md | continuous | | |
 | 3 | Differential fuzzing | diff-fuzz.md | continuous | | |
 
