@@ -693,12 +693,14 @@ fn main() {
         c.execute_batch("ALTER TABLE t ADD COLUMN b INT DEFAULT 7;")
             .map_err(|e| e.to_string())?;
         let mut st = c.prepare_cached("SELECT * FROM t").map_err(|e| e.to_string())?;
-        let cols = st.column_count();
+        let cols_before_step = st.column_count();
         let (a, b): (i64, i64) = st
             .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(|e| e.to_string())?;
-        if cols != 2 || a != 1 || b != 7 {
-            return Err(format!("after alter: cols={cols} a={a} b={b}"));
+        let mut st2 = c.prepare_cached("SELECT * FROM t").map_err(|e| e.to_string())?;
+        let cols_after_step = st2.column_count();
+        if cols_before_step != 2 || cols_after_step != 2 || a != 1 || b != 7 {
+            return Err(format!("after alter: cols_before_step={cols_before_step} cols_after_step={cols_after_step} a={a} b={b}"));
         }
         Ok(())
     }));
@@ -761,6 +763,71 @@ fn main() {
         Ok(())
     }));
 
+    record(run_probe("backup_file_same_conn", || {
+        let d = tmp.join("p_bk_same");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let src_p = d.join("src1.db");
+        let dst_p = d.join("dst1.db");
+        let src = Connection::open(&src_p).map_err(|e| e.to_string())?;
+        src.execute_batch("PRAGMA page_size=512; CREATE TABLE t(x INT, p BLOB);")
+            .map_err(|e| e.to_string())?;
+        for i in 0..40i64 {
+            src.execute("INSERT INTO t VALUES (?1, zeroblob(400))", [i])
+                .map_err(|e| e.to_string())?;
+        }
+        let mut dst = Connection::open(&dst_p).map_err(|e| e.to_string())?;
+        {
+            let bk = Backup::new(&src, &mut dst).map_err(|e| e.to_string())?;
+            let r1 = bk.step(1).map_err(|e| format!("step 1: {e}"))?;
+            if r1 == StepResult::More {
+                src.execute("INSERT INTO t VALUES (999, zeroblob(400))", [])
+                    .map_err(|e| format!("mutate src: {e}"))?;
+            }
+            bk.run_to_completion(5, Duration::from_millis(1), None)
+                .map_err(|e| format!("finish: {e}"))?;
+        }
+        let sn: i64 = src.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        let dn: i64 = dst.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if sn != dn {
+            return Err(format!("src count {sn} != dst count {dn}"));
+        }
+        Ok(())
+    }));
+
+    record(run_probe("backup_file_other_conn", || {
+        let d = tmp.join("p_bk_other");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let src_p = d.join("src2.db");
+        let dst_p = d.join("dst2.db");
+        let src = Connection::open(&src_p).map_err(|e| e.to_string())?;
+        src.busy_timeout(Duration::from_secs(2)).ok();
+        src.execute_batch("PRAGMA journal_mode=WAL; PRAGMA page_size=512; CREATE TABLE t(x INT, p BLOB);")
+            .map_err(|e| e.to_string())?;
+        for i in 0..40i64 {
+            src.execute("INSERT INTO t VALUES (?1, zeroblob(400))", [i])
+                .map_err(|e| e.to_string())?;
+        }
+        let src2 = Connection::open(&src_p).map_err(|e| format!("open src2: {e}"))?;
+        src2.busy_timeout(Duration::from_secs(2)).ok();
+        let mut dst = Connection::open(&dst_p).map_err(|e| e.to_string())?;
+        {
+            let bk = Backup::new(&src, &mut dst).map_err(|e| e.to_string())?;
+            let r1 = bk.step(1).map_err(|e| format!("step 1: {e}"))?;
+            if r1 == StepResult::More {
+                src2.execute("INSERT INTO t VALUES (999, zeroblob(400))", [])
+                    .map_err(|e| format!("mutate src2: {e}"))?;
+            }
+            bk.run_to_completion(5, Duration::from_millis(1), None)
+                .map_err(|e| format!("finish: {e}"))?;
+        }
+        let sn: i64 = src.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        let dn: i64 = dst.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if sn != dn {
+            return Err(format!("src count {sn} != dst count {dn}"));
+        }
+        Ok(())
+    }));
+
     record(run_probe("blob_io_bounds", || {
         let c = Connection::open_in_memory().map_err(|e| e.to_string())?;
         c.execute_batch("CREATE TABLE b(d BLOB);").map_err(|e| e.to_string())?;
@@ -801,6 +868,174 @@ ORIG_SQLITE3="$ORIG_SQLITE3" PROBE_DIR="$work/probe_tmp" \
 cat "$probe_out"
 p_pass=$(grep -c '^PASS ' "$probe_out" || true)
 p_fail=$(grep -cE '^(FAIL|PANIC) ' "$probe_out" || true)
+
+echo "=== Part F: refutation & threshold verification ==="
+# F1: trigger depth sweep + ASan/UBSan check + nesting variants
+sweep_tsv="$RESULTS_DIR/trigger_sweep.tsv"
+printf 'depth\torig_rc\torig_out\tox_rc\tox_out\tox_err\n' >"$sweep_tsv"
+for d in 10 25 50 100 150 200 250 300 350 400 450 500; do
+  tsql="$work/trig_$d.sql"
+  cat >"$tsql" <<EOSQL
+PRAGMA recursive_triggers = ON;
+CREATE TABLE tc(n INTEGER);
+INSERT INTO tc VALUES (0);
+CREATE TRIGGER tr AFTER UPDATE ON tc WHEN NEW.n < $d BEGIN UPDATE tc SET n = NEW.n + 1; END;
+UPDATE tc SET n = 1;
+SELECT n FROM tc;
+EOSQL
+  mkdir -p "$work/sw_o_$d" "$work/sw_x_$d"
+  ( cd "$work/sw_o_$d" && "$ORIG_SQLITE3" -batch t.db <"$tsql" >out 2>err; echo $? >rc )
+  ( cd "$work/sw_x_$d" && "$OX_SQLITE3" -batch t.db <"$tsql" >out 2>err; echo $? >rc )
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$d" \
+    "$(cat "$work/sw_o_$d/rc")" "$(tr '\n' ' ' <"$work/sw_o_$d/out" | xargs)" \
+    "$(cat "$work/sw_x_$d/rc")" "$(tr '\n' ' ' <"$work/sw_x_$d/out" | xargs)" \
+    "$(tr '\n' ' ' <"$work/sw_x_$d/err" | xargs)" >>"$sweep_tsv"
+done
+cat "$sweep_tsv"
+
+{
+  echo "=== ORIG_SQLITE3_SAN trigger_depth_oom.sql ==="
+  ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+    "$ORIG_SQLITE3_SAN" -batch "$work/san_trig.db" <"$root/candidates/trigger_depth_oom.sql"
+  echo "san_rc=$?"
+} >"$RESULTS_DIR/trigger_san.txt" 2>&1
+cat "$RESULTS_DIR/trigger_san.txt"
+
+python3 - "$work" <<'PY'
+import pathlib, sys
+w = pathlib.Path(sys.argv[1])
+sp = ["BEGIN;"]
+for i in range(1000):
+    sp.append(f"SAVEPOINT s{i};")
+sp.append("CREATE TABLE sp_t(x INT); INSERT INTO sp_t VALUES (1);")
+sp.append("RELEASE s0;")
+sp.append("COMMIT;")
+sp.append("SELECT x FROM sp_t;")
+(w / "savepoint_depth_1000.sql").write_text("\n".join(sp) + "\n", encoding="utf-8")
+
+vw = ["CREATE TABLE vbase(x INT); INSERT INTO vbase VALUES (7);", "CREATE VIEW v0 AS SELECT x FROM vbase;"]
+for i in range(1, 50):
+    vw.append(f"CREATE VIEW v{i} AS SELECT x FROM v{i-1};")
+vw.append("SELECT x FROM v49;")
+(w / "view_depth_50.sql").write_text("\n".join(vw) + "\n", encoding="utf-8")
+PY
+
+{
+  for vname in savepoint_depth_1000.sql view_depth_50.sql; do
+    echo "=== $vname ==="
+    mkdir -p "$work/nv_o_$vname" "$work/nv_x_$vname"
+    ( cd "$work/nv_o_$vname" && timeout 60 "$ORIG_SQLITE3" -batch t.db <"$work/$vname" >out 2>err; echo $? >rc )
+    ( cd "$work/nv_x_$vname" && timeout 60 "$OX_SQLITE3" -batch t.db <"$work/$vname" >out 2>err; echo $? >rc )
+    echo "orig rc=$(cat "$work/nv_o_$vname/rc") out=$(tr '\n' ' ' <"$work/nv_o_$vname/out") err=$(tr '\n' ' ' <"$work/nv_o_$vname/err")"
+    echo "ox   rc=$(cat "$work/nv_x_$vname/rc") out=$(tr '\n' ' ' <"$work/nv_x_$vname/out") err=$(tr '\n' ' ' <"$work/nv_x_$vname/err")"
+  done
+} >"$RESULTS_DIR/nesting_variants.txt" 2>&1
+cat "$RESULTS_DIR/nesting_variants.txt"
+
+# F2: Direct C SQLite 3.55.0 check for backup mutation and prepare_v2 column_count
+cat >"$work/c_refute.c" <<'CEOF'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "sqlite3.h"
+
+static int query_int(sqlite3 *db, const char *sql, int *out) {
+  sqlite3_stmt *st = NULL;
+  int rc = sqlite3_prepare_v2(db, sql, -1, &st, NULL);
+  if (rc != SQLITE_OK) return rc;
+  rc = sqlite3_step(st);
+  if (rc == SQLITE_ROW) *out = sqlite3_column_int(st, 0);
+  sqlite3_finalize(st);
+  return rc == SQLITE_ROW ? SQLITE_OK : rc;
+}
+
+static void populate(sqlite3 *db, int wal) {
+  char *err = NULL;
+  if (wal) sqlite3_exec(db, "PRAGMA journal_mode=WAL;", NULL, NULL, &err);
+  sqlite3_exec(db, "PRAGMA page_size=512; CREATE TABLE t(x INT, p BLOB);", NULL, NULL, &err);
+  for (int i = 0; i < 40; i++) {
+    char buf[128];
+    snprintf(buf, sizeof(buf), "INSERT INTO t VALUES (%d, zeroblob(400));", i);
+    sqlite3_exec(db, buf, NULL, NULL, &err);
+  }
+}
+
+static void test_backup(const char *label, const char *src_path, const char *dst_path, int wal, int other_conn) {
+  sqlite3 *src = NULL, *src2 = NULL, *dst = NULL;
+  int rc = sqlite3_open(src_path, &src);
+  if (rc != SQLITE_OK) { printf("%s: open src rc=%d\n", label, rc); return; }
+  sqlite3_busy_timeout(src, 2000);
+  populate(src, wal);
+  if (other_conn) {
+    rc = sqlite3_open(src_path, &src2);
+    if (rc != SQLITE_OK) { printf("%s: open src2 rc=%d\n", label, rc); sqlite3_close(src); return; }
+    sqlite3_busy_timeout(src2, 2000);
+  }
+  rc = sqlite3_open(dst_path, &dst);
+  if (rc != SQLITE_OK) { printf("%s: open dst rc=%d\n", label, rc); if (src2) sqlite3_close(src2); sqlite3_close(src); return; }
+  sqlite3_backup *bk = sqlite3_backup_init(dst, "main", src, "main");
+  if (!bk) { printf("%s: backup_init failed: %s\n", label, sqlite3_errmsg(dst)); goto done; }
+  int s1 = sqlite3_backup_step(bk, 1);
+  int mut_rc = -999;
+  if (s1 == SQLITE_OK) {
+    sqlite3 *mut = other_conn ? src2 : src;
+    mut_rc = sqlite3_exec(mut, "INSERT INTO t VALUES (999, zeroblob(400));", NULL, NULL, NULL);
+  }
+  int s2 = sqlite3_backup_step(bk, -1);
+  int fin = sqlite3_backup_finish(bk);
+  int sn = -1, dn = -1;
+  query_int(src, "SELECT count(*) FROM t;", &sn);
+  query_int(dst, "SELECT count(*) FROM t;", &dn);
+  printf("%s: s1=%d mut_rc=%d s2=%d fin=%d src=%d dst=%d\n", label, s1, mut_rc, s2, fin, sn, dn);
+done:
+  if (dst) sqlite3_close(dst);
+  if (src2) sqlite3_close(src2);
+  if (src) sqlite3_close(src);
+}
+
+static void test_prepare_alter(void) {
+  sqlite3 *db = NULL;
+  sqlite3_open(":memory:", &db);
+  sqlite3_exec(db, "CREATE TABLE t(a INT); INSERT INTO t VALUES (1);", NULL, NULL, NULL);
+  sqlite3_stmt *st = NULL;
+  sqlite3_prepare_v2(db, "SELECT * FROM t", -1, &st, NULL);
+  int c0 = sqlite3_column_count(st);
+  sqlite3_step(st);
+  sqlite3_reset(st);
+  sqlite3_exec(db, "ALTER TABLE t ADD COLUMN b INT DEFAULT 7;", NULL, NULL, NULL);
+  int c_before_step = sqlite3_column_count(st);
+  int rc_step = sqlite3_step(st);
+  int c_after_step = sqlite3_column_count(st);
+  int v0 = sqlite3_column_int(st, 0);
+  int v1 = sqlite3_column_int(st, 1);
+  printf("c_prepare_alter_colcount: c0=%d c_before_step=%d rc_step=%d c_after_step=%d v0=%d v1=%d\n",
+         c0, c_before_step, rc_step, c_after_step, v0, v1);
+  sqlite3_finalize(st);
+  sqlite3_close(db);
+}
+
+int main(int argc, char **argv) {
+  const char *d = argc > 1 ? argv[1] : ".";
+  char s1[256], d1[256], s2[256], d2[256];
+  snprintf(s1, sizeof(s1), "%s/src1.db", d);
+  snprintf(d1, sizeof(d1), "%s/dst1.db", d);
+  snprintf(s2, sizeof(s2), "%s/src2.db", d);
+  snprintf(d2, sizeof(d2), "%s/dst2.db", d);
+  test_backup("c_backup_mem_mutating", ":memory:", ":memory:", 0, 0);
+  test_backup("c_backup_file_same_conn", s1, d1, 0, 0);
+  test_backup("c_backup_file_other_conn", s2, d2, 1, 1);
+  test_prepare_alter();
+  return 0;
+}
+CEOF
+
+mkdir -p "$work/c_refute_dir"
+{
+  gcc -O2 -I"$root/build/src/amalgamation" "$work/c_refute.c" "$root/build/orig/libsqlite3_orig.a" -lpthread -ldl -lm -o "$work/c_refute" &&
+  "$work/c_refute" "$work/c_refute_dir"
+} >"$RESULTS_DIR/c_refute.txt" 2>&1
+cat "$RESULTS_DIR/c_refute.txt"
 
 {
   echo "checked: same=$c_same diff=$c_diff panic=$c_panic flaky=$c_flaky error=$c_err"
