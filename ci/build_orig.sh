@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build the original sqlite3 shell into build/orig/sqlite3.
-# With the argument "san", also build build/orig-san/sqlite3 with ASan and UBSan.
+# Build the original sqlite3 driver (shared ci/qa-shell linked with SQLite C) into build/orig/sqlite3.
+# With the argument "san", also build build/orig-san/sqlite3 with shell.c, ASan and UBSan.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+root=$PWD
 . ci/versions.env
 flags=$(grep -v '^#' ci/sqlite-flags.txt | xargs)
 src=build/src/amalgamation
@@ -14,7 +15,11 @@ if [ ! -f "$src/sqlite3.c" ]; then
 fi
 mkdir -p build/orig
 # shellcheck disable=SC2086
-gcc -O2 $flags "$src/shell.c" "$src/sqlite3.c" -lpthread -ldl -lm -o build/orig/sqlite3
+gcc -O2 $flags -c "$src/sqlite3.c" -o build/orig/sqlite3.o
+ar rcs build/orig/libsqlite3_orig.a build/orig/sqlite3.o
+QA_ORIG_LIB_DIR="$root/build/orig" CARGO_TARGET_DIR="$root/build/qa-shell-orig-target" \
+  cargo build --release --manifest-path ci/qa-shell/Cargo.toml --features orig
+cp "$root/build/qa-shell-orig-target/release/qa-shell" build/orig/sqlite3
 build/orig/sqlite3 :memory: "select 'original', sqlite_version(), sqlite_source_id();"
 if [ "${1:-}" = san ]; then
   mkdir -p build/orig-san
