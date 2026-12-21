@@ -6,7 +6,7 @@ Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap
 
 | # | Check | Page | Status | Last run | Result |
 |---|---|---|---|---|---|
-| 0 | CI builds both shells from the same SQLite version and the suite is green (`ci/versions.env`, `ci/sqlite-flags.txt`) | README, "CI setup" | todo | | |
+| 0 | CI builds both shells from the same SQLite version and the suite is green (`ci/versions.env`, `ci/sqlite-flags.txt`) | README, "CI setup" | done | 2026-12-21 | Shared `ci/qa-shell` driver built against SQLite 3.55.0 (`orig`) and `ox-sqlite` safe Rust API (`0fb185cddf`, `ox`); `corpus/kept/smoke.sql` `SAME` with cross-check `SAME` (run 50739487822) |
 | 1 | Oracle strength: plant 100+ bugs, count how many the tests catch | oracle-strength.md | todo | | |
 | 2a | SQLite's tests: sqllogictest | upstream-tests.md | todo | | |
 | 2b | SQLite's tests: fuzzcheck corpus | upstream-tests.md | todo | | |

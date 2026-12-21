@@ -2,3 +2,5 @@
 
 One line per merged check: date, pull request, check, volume run in CI, issues opened or commented on. Also the last examined commits of ox-sqlite and SQLite (for check 6).
 
+- 2026-12-21 | #1 | Check 0 (CI builds both engines) | 1 smoke scenario (`corpus/kept/smoke.sql`) + cross-check: 1 SAME, 0 DIFF, 0 XDIFF, 0 FLAKY, 0 ERROR (run 50739487822) | none found | ox-sqlite `0fb185cddfbc4587a6f58004b3c0e18ad8235fa9`, SQLite `3.55.0` (`c63252be05c68d554991a6c822b67595ea358916`)
+
