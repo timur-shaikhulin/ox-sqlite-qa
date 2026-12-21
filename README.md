@@ -1,4 +1,8 @@
-# ox-sqlite-qa
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ox-sqlite-qa-lockup-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/ox-sqlite-qa-lockup-light.svg">
+  <img alt="ox-sqlite-qa" src="assets/ox-sqlite-qa-lockup-light.svg" width="300">
+</picture>
 
 Quality assurance of ox-sqlite, the Rust crate machine-translated from SQLite. An agent (Google Antigravity) hunts for behavior differences from the original SQLite and files each confirmed one as an issue here, with a minimal reproduction, the expected and the actual result, and links to the CI logs. It never fixes anything.
 
