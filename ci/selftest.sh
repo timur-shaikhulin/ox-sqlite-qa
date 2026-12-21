@@ -84,7 +84,10 @@ gate 'Goal reached: yes\nIssues: none found\n' 'SAME\tcorpus/a.sql\n';          
 # the suite end to end, in a scratch copy
 rm -rf "$T/r"; mkdir -p "$T/r"; cp -r ci .agents "$T/r/"; mkdir -p "$T/r/candidates" "$T/r/corpus/kept" "$T/r/regressions"
 cp "$T/c/ok.sql" "$T/r/candidates/printf.sql"; cp "$T/c/two.sql" "$T/r/corpus/kept/two.sql"
-( cd "$T/r" && OX_SQLITE3=$T/wrong_output.sh GITHUB_STEP_SUMMARY= ci/run_suite.sh >/dev/null 2>&1 ); expect "suite: runs" 0 $?
+mkdir -p "$T/r/checks/demo"; printf 'echo "::error::demo-marker"; echo demo-report >"$RESULTS_DIR/report.md"\n' >"$T/r/checks/demo/run.sh"; : >"$T/r/checks/demo/NIGHTLY"
+( cd "$T/r" && OX_SQLITE3=$T/wrong_output.sh GITHUB_STEP_SUMMARY= GITHUB_EVENT_NAME= ci/run_suite.sh >"$T/suite.out" 2>&1 ); expect "suite: runs" 0 $?
+grep -q "demo-report" "$T/suite.out" && grep -q "demo-marker" "$T/suite.out"; expect "suite: check log and report are in the job log" 0 $?
+grep -q "^::stop-commands::" "$T/suite.out"; expect "suite: printed content cannot issue workflow commands" 0 $?
 grep -q "^DIFF"$'\t'"candidates/printf.sql$" "$T/r/results/all.tsv"; expect "suite: candidate is DIFF with a relative path" 0 $?
 grep -q "^SAME"$'\t'"corpus/kept/two.sql$" "$T/r/results/all.tsv";   expect "suite: corpus scenario is SAME" 0 $?
 [ "$(wc -l <"$T/r/results/reduced/printf.sql" 2>/dev/null)" = 1 ];  expect "suite: candidate was reduced" 0 $?
