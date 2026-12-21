@@ -87,16 +87,17 @@ SYNTH_PROBE_SQL = (
     "VACUUM;\n"
 )
 
-def run_one(binary, db_bytes, sql_text):
+def run_one(binary, db_bytes, sql_data):
     with tempfile.TemporaryDirectory(dir=work_dir) as td:
         db_path = pathlib.Path(td) / "test.db"
         if db_bytes is not None:
             db_path.write_bytes(db_bytes)
+        inp = sql_data if isinstance(sql_data, (bytes, bytearray)) else sql_data.encode("utf-8", errors="replace")
         t0 = time.monotonic()
         try:
             p = subprocess.run(
                 [binary, "-batch", "test.db"],
-                input=sql_text.encode("utf-8", errors="replace"),
+                input=inp,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 cwd=td,
@@ -139,15 +140,22 @@ def extract_fuzzdata():
     sql_sources = []
     for p in sorted(test_dir.glob("fuzzdata*.db")):
         con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        con.text_factory = bytes
         try:
-            tabs = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            tabs = {r[0].decode("utf-8", errors="replace") if isinstance(r[0], bytes) else r[0]
+                    for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if "db" in tabs:
                 rows = con.execute("SELECT dbid, dbcontent FROM db WHERE dbcontent IS NOT NULL AND length(dbcontent) > 0 ORDER BY dbid").fetchall()
                 if rows:
                     db_sources.append((p.name, rows))
             if "xsql" in tabs:
                 rows = con.execute("SELECT sqlid, sqltext FROM xsql WHERE sqltext IS NOT NULL AND length(sqltext) BETWEEN 1 AND 32768 ORDER BY sqlid").fetchall()
-                kept = [(sid, txt) for sid, txt in rows if isinstance(txt, str) and not NONDET_RE.search(txt)]
+                kept = []
+                for sid, raw in rows:
+                    raw_b = raw if isinstance(raw, (bytes, bytearray)) else str(raw).encode("utf-8", errors="replace")
+                    txt_s = raw_b.decode("utf-8", errors="replace")
+                    if not NONDET_RE.search(txt_s):
+                        kept.append((sid, bytes(raw_b)))
                 if kept:
                     sql_sources.append((p.name, kept))
         finally:
@@ -306,7 +314,10 @@ def process_task(task):
                 stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{saved:02d}_{verdict}_{group}_{label}")[:90]
                 log_p = findings_dir / f"{stem}.log"
                 sql_p = findings_dir / f"{stem}.sql"
-                sql_p.write_text(sql_text, encoding="utf-8", errors="replace")
+                if isinstance(sql_text, (bytes, bytearray)):
+                    sql_p.write_bytes(sql_text)
+                else:
+                    sql_p.write_text(sql_text, encoding="utf-8", errors="replace")
                 if blob is not None:
                     (findings_dir / f"{stem}.db").write_bytes(blob)
                 log_p.write_text(
@@ -343,4 +354,4 @@ summary = "\n".join(lines) + "\n"
 (results_dir / "summary.txt").write_text(summary, encoding="utf-8")
 print(summary, end="", flush=True)
 PY
-exit 0
+exit $?
