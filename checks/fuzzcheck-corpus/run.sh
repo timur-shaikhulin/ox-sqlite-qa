@@ -21,7 +21,8 @@ trap cleanup EXIT
 
 echo "=== Step 1: build overflow-checked + debug-assertions ox-sqlite driver ==="
 oxsrc=$("$root/ci/fetch_ox_src.sh") || { echo "failed to fetch ox-sqlite source" >&2; exit 2; }
-ox_crate=$(realpath "$oxsrc/ox-sqlite") || { echo "missing ox-sqlite crate" >&2; exit 2; }
+. "$root/ci/versions.env"   # (after the fetch: OX_CRATE_DIR follows the checkout's layout)
+ox_crate=$(realpath "$oxsrc/$OX_CRATE_DIR") || { echo "missing ox-sqlite crate" >&2; exit 2; }
 cp -r "$root/ci/qa-shell" "$work/qa-shell-checked"
 cat >>"$work/qa-shell-checked/Cargo.toml" <<EOF
 
