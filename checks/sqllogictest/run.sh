@@ -21,7 +21,8 @@ trap cleanup EXIT
 
 echo "=== Step 1: prepare ox-sqlite source and original static library ==="
 oxsrc=$("$root/ci/fetch_ox_src.sh")
-ox_crate=$(realpath "$oxsrc/ox-sqlite")
+. "$root/ci/versions.env"   # (after the fetch: OX_CRATE_DIR follows the checkout's layout)
+ox_crate=$(realpath "$oxsrc/$OX_CRATE_DIR")
 [ -f "$root/build/orig/libsqlite3_orig.a" ] || "$root/ci/build_orig.sh"
 
 echo "=== Step 2: build dual-engine slt-diff runner ==="

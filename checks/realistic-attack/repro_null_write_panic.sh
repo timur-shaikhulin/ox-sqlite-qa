@@ -6,13 +6,14 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 
-if [ -d "$root/build/ox-src/ox-sqlite" ]; then
+if [ -d "$root/build/ox-src/.git" ]; then
   oxsrc="$root/build/ox-src"
 else
   oxsrc=$("$root/ci/fetch_ox_src.sh")
 fi
-ox_crate=$(realpath "$oxsrc/ox-sqlite")
-ox_rusqlite=$(realpath "$oxsrc/ox-rusqlite")
+. "$root/ci/versions.env"
+ox_crate=$(realpath "$oxsrc/$OX_CRATE_DIR")
+ox_rusqlite=$(realpath "$oxsrc/$(dirname "$OX_CRATE_DIR")/ox-rusqlite")
 if [ ! -f "$root/build/orig/libsqlite3_orig.a" ]; then
   "$root/ci/build_orig.sh"
 fi
