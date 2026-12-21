@@ -41,10 +41,11 @@ let _ = lib.sqlite3_deserialize(db, Some("main"), Some(&mut buf), sz, Deserializ
 Original SQLite handles all cases without crashing or panicking:
 
 ```
-bind_blob_60mb_fresh_conn: rc=0 (60 MiB is 6% of default SQLITE_MAX_LENGTH=1,000,000,000)
-bind_text_60mb_fresh_conn: rc=0
-prepare_60mb_fresh_conn: rc=0
-deserialize_under_tight_heap_limit (8 KiB DB, hard_heap_limit64=4096): SQLITE_NOMEM (7)
+deserialize_under_tight_heap_limit: orig=rc=7
+deserialize_60mb_fresh_conn:        orig=rc=0 ic=ok
+bind_blob_60mb_fresh_conn:          orig=rc=0 step=101 len=62914560
+bind_text_60mb_fresh_conn:          orig=rc=0 step=101 len=62914560
+prepare_60mb_fresh_conn:            orig=rc=0 step=100 len=62914560
 ```
 
 ## Actual (ox-sqlite)

@@ -418,7 +418,7 @@ fn probe_large_blob_and_deser() -> Result<String, String> {
 }
 
 fn probe_deserialize_60mb() -> Result<String, String> {
-    let src = Connection::open_in_memory().map_err(|e| format!("{e}"))?;
+    let mut src = Connection::open_in_memory().map_err(|e| format!("{e}"))?;
     src.execute_batch("CREATE TABLE s(x INT); INSERT INTO s VALUES (1);")
         .map_err(|e| format!("{e}"))?;
     let ser = src.serialize(MAIN_DB).map_err(|e| format!("{e}"))?;
