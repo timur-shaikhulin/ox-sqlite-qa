@@ -165,7 +165,8 @@ mod backend {
         }
 
         pub fn complete(&mut self, sql: &str) -> bool {
-            let Ok(csql) = CString::new(sql) else {
+            let prefix = sql.split('\0').next().unwrap_or("");
+            let Ok(csql) = CString::new(prefix) else {
                 return false;
             };
             unsafe { sqlite3_complete(csql.as_ptr()) != 0 }
@@ -339,7 +340,8 @@ mod backend {
         }
 
         pub fn complete(&mut self, sql: &str) -> bool {
-            self.lib.sqlite3_complete(sql) != 0
+            let prefix = sql.split('\0').next().unwrap_or("");
+            self.lib.sqlite3_complete(prefix) != 0
         }
 
         pub fn prepare<'s>(&mut self, sql: &'s [u8]) -> Result<(Option<Stmt>, &'s [u8]), DbError> {
