@@ -21,8 +21,9 @@ cleanup() {
 trap cleanup EXIT
 
 oxsrc=$("$root/ci/fetch_ox_src.sh")
-ox_crate=$(realpath "$oxsrc/ox-sqlite")
-ox_rusqlite=$(realpath "$oxsrc/ox-rusqlite")
+. "$root/ci/versions.env"   # (after the fetch: OX_CRATE_DIR follows the checkout's layout)
+ox_crate=$(realpath "$oxsrc/$OX_CRATE_DIR")
+ox_rusqlite=$(realpath "$oxsrc/$(dirname "$OX_CRATE_DIR")/ox-rusqlite")
 [ -f "$root/build/orig/libsqlite3_orig.a" ] || "$root/ci/build_orig.sh"
 
 echo "=== Step 1: build and run api-diff ==="
