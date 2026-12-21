@@ -3,20 +3,29 @@
 #   Part A: build ox-sqlite with overflow-checks=on and debug-assertions=on in a
 #           scratch target directory and run every scenario in corpus/ and
 #           candidates/ against ORIG_SQLITE3.
-#   Part B: compare localtime/utc date functions across 6 timezones (glibc vs jiff).
+#   Part B: compare localtime/utc date functions across 13 TZ formats (glibc vs jiff).
+#   Part C: deep limits, stack depth, wide tables, huge blobs, and hard_heap_limit
+#           (release + checked-overflow builds vs ORIG_SQLITE3).
+#   Part D: filesystem, symlinks, permissions, URIs, VFS, missing TMPDIR, load_extension.
+#   Part E: ox-rusqlite public Rust API & concurrency probe.
 # Exit 0 when the check itself completed (findings go into RESULTS_DIR).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 S="$root/.agents/skills/ox-sqlite-qa/scripts"
 : "${ORIG_SQLITE3:?}" "${OX_SQLITE3:?}" "${RESULTS_DIR:?}"
-mkdir -p "$RESULTS_DIR/checked_logs"
+mkdir -p "$RESULTS_DIR/checked_logs" "$RESULTS_DIR/limits_logs" "$RESULTS_DIR/fs_logs"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+  chmod -R u+rwX "$work" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
 echo "=== Part A: checked-overflow + debug-assertions build ==="
 oxsrc=$("$root/ci/fetch_ox_src.sh") || { echo "failed to fetch ox-sqlite source" >&2; exit 2; }
 ox_crate=$(realpath "$oxsrc/ox-sqlite") || { echo "missing ox-sqlite crate" >&2; exit 2; }
+ox_rusqlite_crate=$(realpath "$oxsrc/ox-rusqlite") || { echo "missing ox-rusqlite crate" >&2; exit 2; }
 cp -r "$root/ci/qa-shell" "$work/qa-shell-checked"
 cat >>"$work/qa-shell-checked/Cargo.toml" <<EOF
 
@@ -57,7 +66,7 @@ while IFS= read -r -d '' sql; do
   echo "checked: $st $rel"
 done < <(find "$root/corpus" "$root/candidates" -type f -name '*.sql' -print0 2>/dev/null | sort -z)
 
-echo "=== Part B: multi-TZ localtime/utc parity ==="
+echo "=== Part B: multi-TZ localtime/utc parity (13 TZ formats) ==="
 cat >"$work/tz.sql" <<'EOSQL'
 SELECT '1900-01-01', datetime('1900-01-01 12:00:00', 'localtime'), strftime('%Y-%m-%d %H:%M:%S %Z', '1900-01-01 12:00:00', 'localtime');
 SELECT '1945-06-01', datetime('1945-06-01 12:00:00', 'localtime'), datetime('1945-06-01 12:00:00', 'utc');
@@ -88,8 +97,24 @@ EOSQL
 tz_tsv="$RESULTS_DIR/tz.tsv"
 : >"$tz_tsv"
 tz_same=0; tz_diff=0
-for tz in UTC America/New_York Europe/Berlin Asia/Tokyo Australia/Lord_Howe Pacific/Chatham; do
-  safe_tz=${tz//\//_}
+tz_cases=(
+  "UTC"
+  "America/New_York"
+  "Europe/Berlin"
+  "Asia/Tokyo"
+  "Australia/Lord_Howe"
+  "Pacific/Chatham"
+  ":America/New_York"
+  "EST5EDT,M3.2.0,M11.1.0"
+  "CET-1CEST,M3.5.0,M10.5.0/3"
+  "IST-5:30"
+  "UTC+0"
+  ""
+  "NoSuchZone/Invalid"
+)
+for tz in "${tz_cases[@]}"; do
+  label=${tz:-EMPTY}
+  safe_tz=$(printf '%s' "$label" | tr '/:,+ ' '_____')
   TZ="$tz" "$ORIG_SQLITE3" -batch :memory: <"$work/tz.sql" >"$work/orig.$safe_tz.out" 2>"$work/orig.$safe_tz.err"
   orc=$?
   TZ="$tz" "$OX_SQLITE3" -batch :memory: <"$work/tz.sql" >"$work/ox.$safe_tz.out" 2>"$work/ox.$safe_tz.err"
@@ -97,29 +122,691 @@ for tz in UTC America/New_York Europe/Berlin Asia/Tokyo Australia/Lord_Howe Paci
   {
     printf 'rc=%s\n' "$orc"
     cat "$work/orig.$safe_tz.out"
-    printf '---stderr---\n'
+    printf '%s\n' '---stderr---'
     cat "$work/orig.$safe_tz.err"
   } >"$work/orig.$safe_tz.all"
   {
     printf 'rc=%s\n' "$xrc"
     cat "$work/ox.$safe_tz.out"
-    printf '---stderr---\n'
+    printf '%s\n' '---stderr---'
     cat "$work/ox.$safe_tz.err"
   } >"$work/ox.$safe_tz.all"
   if cmp -s "$work/orig.$safe_tz.all" "$work/ox.$safe_tz.all"; then
-    printf 'SAME\t%s\n' "$tz" >>"$tz_tsv"
+    printf 'SAME\t%s\n' "$label" >>"$tz_tsv"
     tz_same=$((tz_same + 1))
-    echo "tz: SAME $tz"
+    echo "tz: SAME $label"
   else
-    diff -u --label "orig/$tz" --label "ox/$tz" "$work/orig.$safe_tz.all" "$work/ox.$safe_tz.all" >"$RESULTS_DIR/tz_${safe_tz}.diff"
-    printf 'DIFF\t%s\n' "$tz" >>"$tz_tsv"
+    diff -u --label "orig/$label" --label "ox/$label" "$work/orig.$safe_tz.all" "$work/ox.$safe_tz.all" >"$RESULTS_DIR/tz_${safe_tz}.diff"
+    printf 'DIFF\t%s\n' "$label" >>"$tz_tsv"
     tz_diff=$((tz_diff + 1))
-    echo "tz: DIFF $tz"
+    echo "tz: DIFF $label"
   fi
 done
+
+echo "=== Part C: deep limits, stack depth, wide tables, huge blobs, hard_heap_limit ==="
+mkdir -p "$work/limits"
+python3 - "$work/limits" <<'PY'
+import pathlib, sys
+d = pathlib.Path(sys.argv[1])
+def write(name, s):
+    (d / name).write_text(s + "\n", encoding="utf-8")
+
+def nest_expr(depth):
+    return "SELECT " + ("(" * depth) + "1" + (")" * depth) + ";"
+
+write("expr_depth_500.sql", nest_expr(500))
+write("expr_depth_999.sql", nest_expr(999))
+write("expr_depth_1005.sql", nest_expr(1005))
+
+write("compound_499.sql", "SELECT count(*) FROM (" + " UNION ALL ".join(f"SELECT {i}" for i in range(499)) + ");")
+write("compound_505.sql", "SELECT count(*) FROM (" + " UNION ALL ".join(f"SELECT {i}" for i in range(505)) + ");")
+
+def trig_sql(limit):
+    return f"""PRAGMA recursive_triggers = ON;
+CREATE TABLE tc(n INTEGER);
+INSERT INTO tc VALUES (0);
+CREATE TRIGGER tr AFTER UPDATE ON tc WHEN NEW.n < {limit} BEGIN UPDATE tc SET n = NEW.n + 1; END;
+UPDATE tc SET n = 1;
+SELECT n FROM tc;"""
+
+write("trigger_depth_500.sql", trig_sql(500))
+write("trigger_depth_1005.sql", trig_sql(1005))
+
+def wide_sql(n, tbl):
+    cols = ", ".join(f"c{i} INT" for i in range(n))
+    vals = ", ".join(str(i % 97) for i in range(n))
+    return f"""CREATE TABLE {tbl}({cols});
+INSERT INTO {tbl} VALUES ({vals});
+SELECT c0, c{n//2}, c{n-1} FROM {tbl};
+VACUUM;
+PRAGMA integrity_check;"""
+
+write("wide_2000_cols.sql", wide_sql(2000, "w"))
+write("wide_2001_cols.sql", wide_sql(2001, "w2"))
+
+write("big_blob_50mb.sql", """SELECT length(zeroblob(50000000)), length(hex(zeroblob(5000000)));
+CREATE TABLE b(x BLOB);
+INSERT INTO b VALUES (zeroblob(10000000));
+SELECT length(x) FROM b;
+PRAGMA integrity_check;""")
+
+in_vals = ",".join(str(i) for i in range(1, 10001))
+write("in_list_10000.sql", f"SELECT 9999 IN ({in_vals}), 10001 IN ({in_vals});")
+
+write("hard_heap_limit.sql", """PRAGMA hard_heap_limit = 2097152;
+SELECT length(zeroblob(10000000));
+WITH RECURSIVE r(n, s) AS (SELECT 1, printf('%01000d', 1) UNION ALL SELECT n + 1, s || printf('%01000d', n) FROM r WHERE n < 5000) SELECT count(*) FROM r;
+SELECT 42;""")
+PY
+
+run_case() { # LABEL BINARY SQL_FILE OUT_DIR
+  local label=$1 bin=$2 sql=$3 odir=$4 t0 t1
+  mkdir -p "$odir/db"
+  t0=$(date +%s%N)
+  ( cd "$odir/db" && timeout 120 "$bin" -batch test.db <"$sql" >"$odir/out" 2>"$odir/err" )
+  echo $? >"$odir/rc"
+  t1=$(date +%s%N)
+  echo $(( (t1 - t0) / 1000000 )) >"$odir/ms"
+  ( cd "$odir/db" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum ) >"$odir/files"
+}
+
+cmp_dirs() { # A B -> 0 if same
+  local same=0 f
+  for f in rc out err files; do
+    if ! cmp -s "$1/$f" "$2/$f"; then
+      same=1
+      echo "=== $f differs ==="
+      diff -u --label "orig/$f" --label "ox/$f" "$1/$f" "$2/$f" | head -n 40
+    fi
+  done
+  return $same
+}
+
+limits_tsv="$RESULTS_DIR/limits.tsv"
+: >"$limits_tsv"
+l_same=0; l_diff=0; l_panic=0; l_slow=0
+for sql in "$work/limits/"*.sql; do
+  name=$(basename "$sql")
+  for mode in release checked; do
+    bin=$OX_SQLITE3
+    [ "$mode" = checked ] && bin=$work/ox-checked
+    od="$work/lim_${name}_${mode}_orig"
+    xd="$work/lim_${name}_${mode}_ox"
+    run_case orig "$ORIG_SQLITE3" "$sql" "$od"
+    run_case ox "$bin" "$sql" "$xd"
+    oms=$(cat "$od/ms"); xms=$(cat "$xd/ms")
+    log="$RESULTS_DIR/limits_logs/${name}_${mode}.log"
+    if cmp_dirs "$od" "$xd" >"$log"; then
+      rm -f "$log"
+      note=""
+      if [ "$mode" = release ] && [ "$oms" -ge 50 ] && [ "$xms" -gt $(( oms * 3 )) ]; then
+        note="SLOW"
+        l_slow=$((l_slow + 1))
+      fi
+      printf 'SAME\t%s\t%s\t%sms/%sms\t%s\n' "$mode" "$name" "$oms" "$xms" "$note" >>"$limits_tsv"
+      l_same=$((l_same + 1))
+      echo "limits[$mode]: SAME $name (${oms}ms/${xms}ms) $note"
+    else
+      if grep -qE "panicked at|overflow|SIGABRT|stack overflow|rc=101|rc=134|rc=139" "$log" "$xd/err" "$xd/rc" 2>/dev/null; then
+        st=PANIC; l_panic=$((l_panic + 1))
+      else
+        st=DIFF; l_diff=$((l_diff + 1))
+      fi
+      printf '%s\t%s\t%s\t%sms/%sms\n' "$st" "$mode" "$name" "$oms" "$xms" >>"$limits_tsv"
+      echo "limits[$mode]: $st $name (${oms}ms/${xms}ms)"
+    fi
+  done
+done
+
+echo "=== Part D: filesystem, symlinks, permissions, URIs, VFS, env, load_extension ==="
+fs_tsv="$RESULTS_DIR/fs.tsv"
+: >"$fs_tsv"
+f_same=0; f_diff=0
+
+cmp_dirs_no_files() { # A B -> 0 if same
+  local same=0 f
+  for f in rc out err; do
+    if ! cmp -s "$1/$f" "$2/$f"; then
+      same=1
+      echo "=== $f differs ==="
+      diff -u --label "orig/$f" --label "ox/$f" "$1/$f" "$2/$f" | head -n 40
+    fi
+  done
+  return $same
+}
+
+run_fs_case() { # NAME SETUP_FN_BODY
+  local name=$1 body=$2
+  local od="$work/fs_${name}_orig" xd="$work/fs_${name}_ox"
+  mkdir -p "$od/d" "$xd/d"
+  (
+    cd "$od/d" || exit 2
+    BIN="$ORIG_SQLITE3" DIR="$od/d" eval "$body" >"$od/out" 2>"$od/err"
+    echo $? >"$od/rc"
+  )
+  (
+    cd "$xd/d" || exit 2
+    BIN="$OX_SQLITE3" DIR="$xd/d" eval "$body" >"$xd/out" 2>"$xd/err"
+    echo $? >"$xd/rc"
+  )
+  chmod -R u+rwX "$od/d" "$xd/d" 2>/dev/null || true
+  sed -i "s#$od/d#DIR#g" "$od/out" "$od/err"
+  sed -i "s#$xd/d#DIR#g" "$xd/out" "$xd/err"
+  local log="$RESULTS_DIR/fs_logs/${name}.log"
+  if cmp_dirs_no_files "$od" "$xd" >"$log"; then
+    rm -f "$log"
+    printf 'SAME\t%s\n' "$name" >>"$fs_tsv"
+    f_same=$((f_same + 1))
+    echo "fs: SAME $name"
+  else
+    printf 'DIFF\t%s\n' "$name" >>"$fs_tsv"
+    f_diff=$((f_diff + 1))
+    echo "fs: DIFF $name"
+  fi
+}
+
+run_fs_case "symlink_rw" '
+  "$BIN" -batch real.db "CREATE TABLE t(x INT); INSERT INTO t VALUES (1);"
+  ln -s real.db link.db
+  "$BIN" -batch link.db "PRAGMA journal_mode=WAL; INSERT INTO t VALUES (2); SAVEPOINT s; INSERT INTO t VALUES (3); ROLLBACK TO s; RELEASE s; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;"
+  "$BIN" -batch link.db "SELECT x FROM t ORDER BY x; PRAGMA integrity_check;"
+  "$BIN" -batch real.db "SELECT x FROM t ORDER BY x; PRAGMA integrity_check;"
+'
+
+run_fs_case "symlink_dangling" '
+  ln -s target.db dangle.db
+  "$BIN" -batch dangle.db "CREATE TABLE t(x INT); INSERT INTO t VALUES (7);"
+  test -f target.db && echo "target_exists=1" || echo "target_exists=0"
+  "$BIN" -batch target.db "SELECT x FROM t; PRAGMA integrity_check;"
+'
+
+run_fs_case "readonly_file" '
+  "$BIN" -batch test.db "CREATE TABLE t(x INT); INSERT INTO t VALUES (1);"
+  chmod 444 test.db
+  "$BIN" -batch test.db "SELECT x FROM t;"
+  "$BIN" -batch test.db "INSERT INTO t VALUES (2);"
+  irc=$?
+  chmod 644 test.db
+  echo "insert_rc=$irc"
+'
+
+run_fs_case "readonly_dir" '
+  mkdir -p sub
+  "$BIN" -batch sub/test.db "CREATE TABLE t(x INT); INSERT INTO t VALUES (1);"
+  chmod 555 sub
+  "$BIN" -batch sub/test.db "SELECT x FROM t;"
+  "$BIN" -batch sub/test.db "INSERT INTO t VALUES (2);"
+  irc=$?
+  chmod 755 sub
+  echo "insert_rc=$irc"
+'
+
+run_fs_case "uri_modes" '
+  "$BIN" -batch test.db "CREATE TABLE t(x INT); INSERT INTO t VALUES (10);"
+  "$BIN" -batch "file:test.db?mode=ro" "SELECT x FROM t;"
+  "$BIN" -batch "file:test.db?mode=ro" "INSERT INTO t VALUES (11);"
+  echo "ro_rc=$?"
+  "$BIN" -batch "file:test.db?immutable=1" "SELECT x FROM t;"
+  "$BIN" -batch "file:test.db?immutable=1" "INSERT INTO t VALUES (12);"
+  echo "imm_rc=$?"
+  "$BIN" -batch "file:none.db?vfs=unix-none" "CREATE TABLE u(a); INSERT INTO u VALUES (1); SELECT a FROM u;"
+  echo "none_rc=$?"
+  "$BIN" -batch "file:dot.db?vfs=unix-dotfile" "CREATE TABLE u(a); INSERT INTO u VALUES (2); SELECT a FROM u;"
+  echo "dot_rc=$?"
+  "$BIN" -batch "file:excl.db?vfs=unix-excl" "CREATE TABLE u(a); INSERT INTO u VALUES (3); SELECT a FROM u;"
+  echo "excl_rc=$?"
+'
+
+run_fs_case "special_paths" '
+  mkdir -p "dir space" sub
+  "$BIN" -batch "dir space/café_#1.db" "CREATE TABLE t(x INT); INSERT INTO t VALUES (1); SELECT x FROM t;"
+  "$BIN" -batch "./sub/../rel.db" "CREATE TABLE t(x INT); INSERT INTO t VALUES (2); SELECT x FROM t;"
+  "$BIN" -batch "sub//dup.db" "CREATE TABLE t(x INT); INSERT INTO t VALUES (3); SELECT x FROM t;"
+  "$BIN" -batch "rel.db" "SELECT x FROM t;"
+  "$BIN" -batch "sub/dup.db" "SELECT x FROM t;"
+'
+
+run_fs_case "missing_tmpdir" '
+  SQLITE_TMPDIR=/nonexistent_qa_tmpdir TMPDIR=/nonexistent_qa_tmpdir "$BIN" -batch test.db "PRAGMA temp_store=FILE; PRAGMA cache_size=-16; CREATE TEMP TABLE tt(a INT, b TEXT); WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<200) INSERT INTO tt SELECT n, printf('\''%050d'\'', n) FROM c; SELECT count(*) FROM tt ORDER BY b;"
+  echo "tmp_rc=$?"
+'
+
+run_fs_case "load_extension_missing" '
+  "$BIN" -batch :memory: "SELECT load_extension('\''nonexistent_qa_ext_xyz'\'');"
+  echo "ext_rc=$?"
+'
+
+echo "=== Part E: ox-rusqlite public Rust API & concurrency probe ==="
+probe_dir="$work/rusqlite-probe"
+mkdir -p "$probe_dir/src"
+cat >"$probe_dir/Cargo.toml" <<EOF
+[package]
+name = "rusqlite-probe"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+ox-rusqlite = { path = "$ox_rusqlite_crate", features = ["bundled-full", "session", "preupdate_hook", "cache"] }
+EOF
+
+cat >"$probe_dir/src/main.rs" <<'RS'
+use ox_rusqlite as rusqlite;
+use rusqlite::backup::{Backup, StepResult};
+use rusqlite::blob::ZeroBlob;
+use rusqlite::functions::FunctionFlags;
+use rusqlite::{Connection, Error, ErrorCode, OpenFlags};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+fn orig_integrity(path: &Path) -> std::result::Result<String, String> {
+    let orig = std::env::var("ORIG_SQLITE3").map_err(|e| e.to_string())?;
+    let ps = path.to_string_lossy();
+    let out = Command::new(orig)
+        .args(["-batch", ps.as_ref(), "PRAGMA integrity_check;"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if !out.status.success() {
+        return Err(format!("rc={:?} stdout={stdout:?} stderr={stderr:?}", out.status.code()));
+    }
+    Ok(stdout)
+}
+
+fn check_rw_alias(base: &Path, p1: &Path, p2: &Path) -> std::result::Result<(), String> {
+    let c1 = Connection::open(p1).map_err(|e| format!("open p1: {e}"))?;
+    c1.busy_timeout(Duration::from_millis(500)).ok();
+    let c2 = Connection::open(p2).map_err(|e| format!("open p2: {e}"))?;
+    c2.busy_timeout(Duration::from_millis(500)).ok();
+    c1.execute_batch("CREATE TABLE IF NOT EXISTS t(x INT); INSERT INTO t VALUES (42);")
+        .map_err(|e| format!("write c1: {e}"))?;
+    let n: i64 = c2
+        .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+        .map_err(|e| format!("read c2: {e}"))?;
+    if n < 1 {
+        return Err(format!("expected >=1 row, got {n}"));
+    }
+    drop(c1);
+    drop(c2);
+    let _ = base;
+    Ok(())
+}
+
+fn run_probe(name: &str, f: impl FnOnce() -> std::result::Result<(), String>) -> bool {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(())) => {
+            println!("PASS {name}");
+            true
+        }
+        Ok(Err(msg)) => {
+            println!("FAIL {name}: {msg}");
+            false
+        }
+        Err(p) => {
+            let msg = p
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "non-string panic".to_string());
+            println!("PANIC {name}: {msg}");
+            false
+        }
+    }
+}
+
+fn main() {
+    let tmp = PathBuf::from(std::env::var("PROBE_DIR").expect("PROBE_DIR"));
+    let orig_cwd = std::env::current_dir().expect("cwd");
+    let mut pass = 0usize;
+    let mut fail = 0usize;
+    let mut record = |ok: bool| {
+        if ok {
+            pass += 1;
+        } else {
+            fail += 1;
+        }
+    };
+
+    record(run_probe("path_alias_dot_slash", || {
+        let d = tmp.join("p1");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        std::env::set_current_dir(&d).map_err(|e| e.to_string())?;
+        let r = check_rw_alias(&d, Path::new("a.db"), Path::new("./a.db"));
+        let _ = std::env::set_current_dir(&orig_cwd);
+        r
+    }));
+
+    record(run_probe("path_alias_abs", || {
+        let d = tmp.join("p2");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        std::env::set_current_dir(&d).map_err(|e| e.to_string())?;
+        let abs = d.join("a.db");
+        let r = check_rw_alias(&d, Path::new("a.db"), &abs);
+        let _ = std::env::set_current_dir(&orig_cwd);
+        r
+    }));
+
+    record(run_probe("path_alias_symlink", || {
+        let d = tmp.join("p3");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let real = d.join("a.db");
+        let link = d.join("link.db");
+        Connection::open(&real)
+            .and_then(|c| c.execute_batch("CREATE TABLE t(x INT);"))
+            .map_err(|e| e.to_string())?;
+        symlink(&real, &link).map_err(|e| e.to_string())?;
+        check_rw_alias(&d, &real, &link)
+    }));
+
+    record(run_probe("path_alias_uri", || {
+        let d = tmp.join("p4");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let real = d.join("a.db");
+        Connection::open(&real)
+            .and_then(|c| c.execute_batch("CREATE TABLE t(x INT);"))
+            .map_err(|e| e.to_string())?;
+        let uri = format!("file:{}?mode=rwc", real.display());
+        let c1 = Connection::open(&real).map_err(|e| format!("open real: {e}"))?;
+        let c2 = Connection::open_with_flags(
+            &uri,
+            OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE,
+        )
+        .map_err(|e| format!("open uri: {e}"))?;
+        c1.execute("INSERT INTO t VALUES (99)", [])
+            .map_err(|e| format!("insert c1: {e}"))?;
+        let n: i64 = c2
+            .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+            .map_err(|e| format!("read c2: {e}"))?;
+        if n != 1 {
+            return Err(format!("expected 1, got {n}"));
+        }
+        Ok(())
+    }));
+
+    record(run_probe("path_alias_uncreated_rel", || {
+        let d = tmp.join("p5");
+        std::fs::create_dir_all(d.join("sub")).map_err(|e| e.to_string())?;
+        std::env::set_current_dir(&d).map_err(|e| e.to_string())?;
+        let r = check_rw_alias(&d, Path::new("sub/../new.db"), Path::new("new.db"));
+        let _ = std::env::set_current_dir(&orig_cwd);
+        r
+    }));
+
+    record(run_probe("open_nofollow_symlink", || {
+        let d = tmp.join("p6");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let real = d.join("real.db");
+        let link = d.join("link.db");
+        Connection::open(&real)
+            .and_then(|c| c.execute_batch("CREATE TABLE t(x INT);"))
+            .map_err(|e| e.to_string())?;
+        symlink(&real, &link).map_err(|e| e.to_string())?;
+        match Connection::open_with_flags(
+            &link,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        ) {
+            Ok(_) => Err("NOFOLLOW unexpectedly opened symlink".to_string()),
+            Err(_) => Ok(()),
+        }
+    }));
+
+    record(run_probe("readonly_file_fallback", || {
+        let d = tmp.join("p7");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let p = d.join("ro.db");
+        {
+            let c = Connection::open(&p).map_err(|e| e.to_string())?;
+            c.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES (5);")
+                .map_err(|e| e.to_string())?;
+        }
+        let mut perms = std::fs::metadata(&p).map_err(|e| e.to_string())?.permissions();
+        perms.set_mode(0o444);
+        std::fs::set_permissions(&p, perms).map_err(|e| e.to_string())?;
+        let res = (|| {
+            let c = Connection::open(&p).map_err(|e| format!("open ro: {e}"))?;
+            let x: i64 = c
+                .query_row("SELECT x FROM t", [], |r| r.get(0))
+                .map_err(|e| format!("select ro: {e}"))?;
+            if x != 5 {
+                return Err(format!("expected 5, got {x}"));
+            }
+            match c.execute("INSERT INTO t VALUES (6)", []) {
+                Ok(_) => Err("insert on 0444 file unexpectedly succeeded".to_string()),
+                Err(Error::SqliteFailure(fe, _)) if fe.code == ErrorCode::ReadOnly => Ok(()),
+                Err(e) => Err(format!("expected ReadOnly, got {e:?}")),
+            }
+        })();
+        if let Ok(m) = std::fs::metadata(&p) {
+            let mut rp = m.permissions();
+            rp.set_mode(0o644);
+            let _ = std::fs::set_permissions(&p, rp);
+        }
+        res
+    }));
+
+    record(run_probe("multithread_wal_stress", || {
+        let d = tmp.join("p8");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let p = d.join("wal.db");
+        let c = Connection::open(&p).map_err(|e| e.to_string())?;
+        c.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE hit(tid INT, seq INT);")
+            .map_err(|e| e.to_string())?;
+        let errs = AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for tid in 0..8 {
+                let p = &p;
+                let errs = &errs;
+                s.spawn(move || {
+                    let conn = match Connection::open(p) {
+                        Ok(c) => c,
+                        Err(e) => {
+                            eprintln!("thread {tid} open err: {e}");
+                            errs.fetch_add(1, Ordering::Relaxed);
+                            return;
+                        }
+                    };
+                    let _ = conn.busy_timeout(Duration::from_secs(5));
+                    for seq in 0..40 {
+                        if let Err(e) = conn.execute("INSERT INTO hit VALUES (?1, ?2)", [tid, seq]) {
+                            eprintln!("thread {tid} seq {seq} err: {e}");
+                            errs.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                });
+            }
+        });
+        let e = errs.load(Ordering::Relaxed);
+        let n: i64 = c
+            .query_row("SELECT count(*) FROM hit", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        drop(c);
+        let ic = orig_integrity(&p)?;
+        if e != 0 || n != 320 || ic != "ok" {
+            return Err(format!("errs={e} rows={n} orig_integrity={ic:?}"));
+        }
+        Ok(())
+    }));
+
+    record(run_probe("udf_panic_isolation", || {
+        let d = tmp.join("p9");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let p = d.join("boom.db");
+        let other = d.join("other.db");
+        let c = Connection::open(&p).map_err(|e| e.to_string())?;
+        c.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES (1);")
+            .map_err(|e| e.to_string())?;
+        c.create_scalar_function("boom", 0, FunctionFlags::SQLITE_UTF8, |_| -> rusqlite::Result<i64> {
+            panic!("udf boom")
+        })
+        .map_err(|e| e.to_string())?;
+        let call_res = catch_unwind(AssertUnwindSafe(|| {
+            c.query_row("SELECT boom()", [], |r| r.get::<_, i64>(0))
+        }));
+        let mem_ok = Connection::open_in_memory()
+            .and_then(|mc| mc.query_row("SELECT 1", [], |r| r.get::<_, i64>(0)))
+            .map_err(|e| format!("memory db broken after panic: {e}"))?;
+        let other_ok = Connection::open(&other)
+            .and_then(|oc| {
+                oc.execute_batch("CREATE TABLE o(a INT); INSERT INTO o VALUES (7);")?;
+                oc.query_row("SELECT a FROM o", [], |r| r.get::<_, i64>(0))
+            })
+            .map_err(|e| format!("other db broken after panic: {e}"))?;
+        let call_desc = match &call_res {
+            Ok(Ok(v)) => format!("Ok({v})"),
+            Ok(Err(e)) => format!("Err({e})"),
+            Err(_) => "Panicked".to_string(),
+        };
+        drop(c);
+        let reopen_res = Connection::open(&p)
+            .and_then(|rc| rc.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0)));
+        let ic = orig_integrity(&p)?;
+        if mem_ok != 1 || other_ok != 7 || ic != "ok" {
+            return Err(format!("call={call_desc} mem={mem_ok} other={other_ok} ic={ic:?} reopen={reopen_res:?}"));
+        }
+        if let Err(e) = reopen_res {
+            return Err(format!("call={call_desc} same-file reopen failed after UDF panic: {e}"));
+        }
+        Ok(())
+    }));
+
+    record(run_probe("prepare_cached_schema_change", || {
+        let c = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        c.execute_batch("CREATE TABLE t(a INT); INSERT INTO t VALUES (1);")
+            .map_err(|e| e.to_string())?;
+        {
+            let mut st = c.prepare_cached("SELECT * FROM t").map_err(|e| e.to_string())?;
+            let cols = st.column_count();
+            let v: i64 = st.query_row([], |r| r.get(0)).map_err(|e| e.to_string())?;
+            if cols != 1 || v != 1 {
+                return Err(format!("before alter: cols={cols} v={v}"));
+            }
+        }
+        c.execute_batch("ALTER TABLE t ADD COLUMN b INT DEFAULT 7;")
+            .map_err(|e| e.to_string())?;
+        let mut st = c.prepare_cached("SELECT * FROM t").map_err(|e| e.to_string())?;
+        let cols = st.column_count();
+        let (a, b): (i64, i64) = st
+            .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?;
+        if cols != 2 || a != 1 || b != 7 {
+            return Err(format!("after alter: cols={cols} a={a} b={b}"));
+        }
+        Ok(())
+    }));
+
+    record(run_probe("serialize_deserialize_corrupt", || {
+        let mut c = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        c.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES (123);")
+            .map_err(|e| e.to_string())?;
+        let bytes = c.serialize("main").map_err(|e| e.to_string())?.to_vec();
+        let mut ro = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        ro.deserialize_read_exact("main", &bytes[..], bytes.len(), true)
+            .map_err(|e| format!("deserialize ro: {e}"))?;
+        let v: i64 = ro
+            .query_row("SELECT x FROM t", [], |r| r.get(0))
+            .map_err(|e| format!("select ro: {e}"))?;
+        if v != 123 {
+            return Err(format!("expected 123, got {v}"));
+        }
+        match ro.execute("INSERT INTO t VALUES (456)", []) {
+            Ok(_) => return Err("write to read-only deserialized db succeeded".to_string()),
+            Err(Error::SqliteFailure(fe, _)) if fe.code == ErrorCode::ReadOnly => {}
+            Err(e) => return Err(format!("expected ReadOnly, got {e:?}")),
+        }
+        let garbage = vec![0xDEu8; 4096];
+        let mut bad = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        let d_res = bad.deserialize_read_exact("main", &garbage[..], garbage.len(), true);
+        if d_res.is_ok() {
+            match bad.query_row("SELECT * FROM sqlite_schema", [], |r| r.get::<_, String>(0)) {
+                Ok(_) => return Err("corrupt garbage db query unexpectedly succeeded".to_string()),
+                Err(_) => {}
+            }
+        }
+        Ok(())
+    }));
+
+    record(run_probe("backup_while_mutating", || {
+        let src = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        src.execute_batch("PRAGMA page_size=512; CREATE TABLE t(x INT, p BLOB);")
+            .map_err(|e| e.to_string())?;
+        for i in 0..40i64 {
+            src.execute("INSERT INTO t VALUES (?1, zeroblob(400))", [i])
+                .map_err(|e| e.to_string())?;
+        }
+        let mut dst = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        {
+            let bk = Backup::new(&src, &mut dst).map_err(|e| e.to_string())?;
+            let r1 = bk.step(1).map_err(|e| format!("step 1: {e}"))?;
+            if r1 == StepResult::More {
+                src.execute("INSERT INTO t VALUES (999, zeroblob(400))", [])
+                    .map_err(|e| format!("mutate src: {e}"))?;
+            }
+            bk.run_to_completion(5, Duration::from_millis(1), None)
+                .map_err(|e| format!("finish: {e}"))?;
+        }
+        let sn: i64 = src.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        let dn: i64 = dst.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if sn != dn {
+            return Err(format!("src count {sn} != dst count {dn}"));
+        }
+        Ok(())
+    }));
+
+    record(run_probe("blob_io_bounds", || {
+        let c = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        c.execute_batch("CREATE TABLE b(d BLOB);").map_err(|e| e.to_string())?;
+        c.execute("INSERT INTO b VALUES (?1)", [ZeroBlob(16)]).map_err(|e| e.to_string())?;
+        let rowid = c.last_insert_rowid();
+        let mut blob = c.blob_open("main", "b", "d", rowid, false).map_err(|e| e.to_string())?;
+        blob.write_all(b"0123456789abcdef").map_err(|e| e.to_string())?;
+        blob.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+        let mut buf = [0u8; 16];
+        blob.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        if &buf != b"0123456789abcdef" {
+            return Err(format!("blob mismatch: {buf:?}"));
+        }
+        blob.seek(SeekFrom::Start(16)).map_err(|e| e.to_string())?;
+        match blob.write(b"x") {
+            Ok(0) | Err(_) => Ok(()),
+            Ok(n) => Err(format!("write past end wrote {n} bytes")),
+        }
+    }));
+
+    println!("PROBE_SUMMARY pass={pass} fail={fail}");
+}
+RS
+
+probe_out="$RESULTS_DIR/rusqlite_probe.txt"
+CARGO_TARGET_DIR="$work/rusqlite-target" \
+  cargo build --release --manifest-path "$probe_dir/Cargo.toml" \
+  >"$probe_out.build" 2>&1
+pbuild_rc=$?
+if [ $pbuild_rc -ne 0 ]; then
+  echo "rusqlite-probe build FAILED (rc=$pbuild_rc)"
+  tail -n 60 "$probe_out.build" | tee "$probe_out"
+  exit 2
+fi
+mkdir -p "$work/probe_tmp"
+ORIG_SQLITE3="$ORIG_SQLITE3" PROBE_DIR="$work/probe_tmp" \
+  "$work/rusqlite-target/release/rusqlite-probe" >"$probe_out" 2>&1
+cat "$probe_out"
+p_pass=$(grep -c '^PASS ' "$probe_out" || true)
+p_fail=$(grep -cE '^(FAIL|PANIC) ' "$probe_out" || true)
 
 {
   echo "checked: same=$c_same diff=$c_diff panic=$c_panic flaky=$c_flaky error=$c_err"
   echo "tz: same=$tz_same diff=$tz_diff"
+  echo "limits: same=$l_same diff=$l_diff panic=$l_panic slow=$l_slow"
+  echo "fs: same=$f_same diff=$f_diff"
+  echo "rusqlite_probe: pass=$p_pass fail=$p_fail"
 } | tee "$RESULTS_DIR/summary.txt"
 exit 0
