@@ -348,7 +348,7 @@ fn probe_callbacks_blob_backup_session() -> Result<String, String> {
     }))
     .map_err(|e| format!("{e}"))?;
     let del_denied = conn.execute("DELETE FROM t WHERE id=1", []).is_err();
-    conn.authorizer(None::<fn(_) -> Authorization>).map_err(|e| format!("{e}"))?;
+    conn.authorizer(None::<fn(ox_rusqlite::hooks::AuthContext<'_>) -> Authorization>).map_err(|e| format!("{e}"))?;
     if !del_denied {
         return Err("authorizer failed to deny DELETE".to_string());
     }
