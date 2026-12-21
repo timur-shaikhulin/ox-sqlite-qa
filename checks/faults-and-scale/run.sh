@@ -54,6 +54,16 @@ else
 fi
 rm -rf "$work/scale2g"
 
+echo "=== Step 3b: Part 1C (>4.3 GiB ox write crossing u32::MAX + orig readonly integrity_check) ==="
+mkdir -p "$work/scale4g"
+if [ "${free_mb:-0}" -ge 7000 ]; then
+  "$work/fs-probe" --mode scale-4g --work-dir "$work/scale4g" --results-dir "$RESULTS_DIR"
+else
+  echo "SKIP scale-4g: free_mb=${free_mb:-0} < 7000"
+  printf 'stage\tverdict\torig_info\tox_info\nscale_4g\tSKIP\t-\tfree_mb=%s\n' "${free_mb:-0}" >"$RESULTS_DIR/scale_4g.tsv"
+fi
+rm -rf "$work/scale4g"
+
 echo "=== Step 4: Part 3 (sqlite3_hard_heap_limit64 OOM sweep) ==="
 "$work/fs-probe" --mode oom-sweep --work-dir "$work/oom" --results-dir "$RESULTS_DIR"
 rm -rf "$work/oom"
@@ -540,32 +550,31 @@ WAL_PROBE = (
 with tempfile.TemporaryDirectory(dir=work_dir) as td:
     dbp = pathlib.Path(td) / "base.db"
     walp = pathlib.Path(td) / "base.db-wal"
-    run_cli(
-        orig_bin, pathlib.Path(td), "base.db",
-        "PRAGMA page_size=4096; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; "
-        "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT, b BLOB); "
-        "INSERT INTO t VALUES (1, 'init', zeroblob(200));\n",
-    )
-    holder = sqlite3.connect(str(dbp), isolation_level=None)
+    con = sqlite3.connect(str(dbp), isolation_level=None)
     try:
-        holder.execute("BEGIN").fetchall()
-        holder.execute("SELECT count(*) FROM t").fetchall()
-        run_cli(
-            orig_bin, pathlib.Path(td), "base.db",
-            "PRAGMA wal_autocheckpoint=0;\n"
+        con.execute("PRAGMA page_size=4096;")
+        con.execute("PRAGMA journal_mode=WAL;")
+        con.execute("PRAGMA wal_autocheckpoint=0;")
+        con.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT, b BLOB);")
+        con.execute("INSERT INTO t VALUES (1, 'init', zeroblob(200));")
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        # Write multiple committed transactions with autocheckpoint=0 while keeping con open
+        con.execute("BEGIN;")
+        con.execute(
             "WITH RECURSIVE c(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM c WHERE n<=30) "
-            "INSERT INTO t SELECT n, printf('wal_%03d', n), zeroblob(600) FROM c;\n"
-            "UPDATE t SET v = v || '_u' WHERE id % 3 = 0;\n"
-            "DELETE FROM t WHERE id % 7 = 0;\n",
+            "INSERT INTO t SELECT n, printf('wal_%03d', n), zeroblob(600) FROM c;"
         )
+        con.execute("COMMIT;")
+        con.execute("BEGIN;")
+        con.execute("UPDATE t SET v = v || '_u' WHERE id % 3 = 0;")
+        con.execute("DELETE FROM t WHERE id % 7 = 0;")
+        con.execute("COMMIT;")
+        assert walp.is_file(), "base.db-wal missing while WAL writer still open"
         wal_db_b = dbp.read_bytes()
         wal_b = walp.read_bytes()
     finally:
-        try:
-            holder.rollback()
-        except Exception:
-            pass
-        holder.close()
+        con.close()
+assert len(wal_b) >= 32 + 24 + 4096, f"base.db-wal too small: {len(wal_b)}"
 
 test_snapshot("wal_crash", "clean_uncheckpointed", wal_db_b, "wal", wal_b, WAL_PROBE)
 page_size = 4096
@@ -675,6 +684,8 @@ echo "=== Consolidated Check 5 summary ==="
   cat "$RESULTS_DIR/scale_1g.tsv" 2>/dev/null || echo "missing"
   echo "=== scale_2g ==="
   cat "$RESULTS_DIR/scale_2g.tsv" 2>/dev/null || echo "missing"
+  echo "=== scale_4g ==="
+  cat "$RESULTS_DIR/scale_4g.tsv" 2>/dev/null || echo "missing"
   echo "=== oom_sweep ==="
   awk -F'\t' 'NR>1{c[$11]++} END{for(k in c) print k"="c[k]}' "$RESULTS_DIR/oom_sweep.tsv" 2>/dev/null | sort || echo "missing"
   echo "=== python_parts ==="

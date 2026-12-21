@@ -1,7 +1,7 @@
 use std::env;
 use std::ffi::{CStr, CString};
 use std::fs;
-use std::os::raw::{c_char, c_int, c_void};
+use std::os::raw::{c_char, c_int};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::ptr;
@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Instant;
 
 use ox_sqlite::{
-    sqlite3, sqlite3_stmt, Datatype, Error as OxError, Handle, Library, OpenFlags, ResultCode, Step,
+    sqlite3, Datatype, Error as OxError, Handle, Library, OpenFlags, ResultCode, Step,
 };
 
 const SQLITE_NOMEM: i32 = 7;
@@ -99,15 +99,10 @@ mod orig {
         fn sqlite3_extended_errcode(db: *mut CSqlite3) -> c_int;
         fn sqlite3_errstr(rc: c_int) -> *const c_char;
         fn sqlite3_hard_heap_limit64(n: i64) -> i64;
-        fn sqlite3_memory_used() -> i64;
     }
 
     pub fn set_hard_heap_limit(n: i64) -> i64 {
         unsafe { sqlite3_hard_heap_limit64(n) }
-    }
-
-    pub fn memory_used() -> i64 {
-        unsafe { sqlite3_memory_used() }
     }
 
     unsafe fn c_str_to_string(p: *const c_char) -> Option<String> {
@@ -475,6 +470,13 @@ SELECT id, tag, length(payload), substr(payload, 1, 20), substr(payload, -20)\n\
 FROM big WHERE id IN (1, 10485, 11180, 20970, 22360, 23000)\n\
 ORDER BY id;\n";
 
+const SCALE_4G_SUMMARY_SQL: &str = "\
+PRAGMA page_count;\n\
+SELECT count(*), sum(length(payload)) FROM big;\n\
+SELECT id, tag, length(payload), substr(payload, 1, 20), substr(payload, -20)\n\
+FROM big WHERE id IN (1, 10485, 22360, 42000, 43690, 44600)\n\
+ORDER BY id;\n";
+
 fn scale_1g_churn_sql() -> String {
     format!(
         "BEGIN;\n\
@@ -723,6 +725,99 @@ fn mode_scale_2g(work_dir: &Path, results_dir: &Path) {
     println!("scale-2g: done hard_fail={hard_fail} elapsed={:.1}s\n{tsv}", t0.elapsed().as_secs_f64());
 }
 
+fn mode_scale_4g(work_dir: &Path, results_dir: &Path) {
+    let t0 = Instant::now();
+    let ox_db = work_dir.join("ox_4g.db");
+    remove_db_files(&ox_db);
+    let ox_s = ox_db.to_string_lossy().into_owned();
+    let mut tsv = String::from("stage\tverdict\torig_info\tox_info\n");
+    let mut hard_fail = 0usize;
+
+    let update_sql = "UPDATE big SET tag = tag || '_4g' WHERE id IN (1, 10485, 22360, 42000, 44600);\n";
+
+    let ox_res = catch_unwind(AssertUnwindSafe(|| -> Result<(u64, Vec<String>), DbError> {
+        let mut ox_eng = ox::OxInstance::new();
+        ox_eng.open(&ox_s, false)?;
+        ox_eng.exec(SCALE_1G_SCHEMA)?;
+        for batch in 0..223i64 {
+            let s = batch * 200 + 1;
+            let e = s + 199;
+            ox_eng.exec(&insert_batch_sql(s, e))?;
+        }
+        ox_eng.exec(update_sql)?;
+        let sum = ox_eng.exec(SCALE_4G_SUMMARY_SQL)?;
+        ox_eng.close_db()?;
+        let sz = fs::metadata(&ox_db).map(|m| m.len()).unwrap_or(0);
+        Ok((sz, sum))
+    }));
+
+    match ox_res {
+        Ok(Ok((sz, ox_sum))) => {
+            println!("scale-4g: ox built size={sz} elapsed={:.1}s", t0.elapsed().as_secs_f64());
+            if sz > 4_300_000_000 {
+                tsv.push_str(&format!("size_gt_4g\tSAME\t-\t{sz}\n"));
+            } else {
+                hard_fail += 1;
+                tsv.push_str(&format!("size_gt_4g\tFAIL\t-\t{sz}\n"));
+            }
+
+            let o_reads_x = orig::OrigEngine::open(&ox_s, true).and_then(|mut e| {
+                let ic = e.exec("PRAGMA integrity_check;")?;
+                let sum = e.exec(SCALE_4G_SUMMARY_SQL)?;
+                let _ = e.close();
+                Ok((ic, sum))
+            });
+            match o_reads_x {
+                Ok((ic, o_sum)) if ic == vec!["ok".to_string()] && o_sum == ox_sum => {
+                    tsv.push_str("orig_reads_ox_4g\tSAME\tok\tok\n");
+                }
+                other => {
+                    hard_fail += 1;
+                    tsv.push_str("orig_reads_ox_4g\tXDIFF\tsee_log\tsee_log\n");
+                    save_finding(results_dir, "scale_4g_orig_reads_ox", &format!("{other:#?}\nOX:\n{ox_sum:#?}\n"));
+                }
+            }
+
+            let x_reopen = catch_unwind(AssertUnwindSafe(|| -> Result<Vec<String>, DbError> {
+                let mut e = ox::OxInstance::new();
+                e.open(&ox_s, true)?;
+                let sum = e.exec(SCALE_4G_SUMMARY_SQL)?;
+                let _ = e.close_db();
+                Ok(sum)
+            }));
+            match x_reopen {
+                Ok(Ok(sum)) if sum == ox_sum => {
+                    tsv.push_str("ox_reopen_4g\tSAME\t-\tok\n");
+                }
+                other => {
+                    hard_fail += 1;
+                    tsv.push_str("ox_reopen_4g\tDIFF\t-\tsee_log\n");
+                    let detail = match other {
+                        Ok(r) => format!("{r:#?}"),
+                        Err(p) => format!("PANIC({})", fmt_panic(p)),
+                    };
+                    save_finding(results_dir, "scale_4g_ox_reopen", &format!("{detail}\nORIG:\n{ox_sum:#?}\n"));
+                }
+            }
+        }
+        Ok(Err(e)) => {
+            hard_fail += 1;
+            tsv.push_str(&format!("ox_build_4g\tERR\t-\t{}:{}\n", e.ext_code, e.message));
+            save_finding(results_dir, "scale_4g_ox_err", &format!("{e:#?}\n"));
+        }
+        Err(p) => {
+            hard_fail += 1;
+            let msg = fmt_panic(p);
+            tsv.push_str(&format!("ox_build_4g\tPANIC\t-\t{msg}\n"));
+            save_finding(results_dir, "scale_4g_ox_panic", &msg);
+        }
+    }
+
+    remove_db_files(&ox_db);
+    let _ = fs::write(results_dir.join("scale_4g.tsv"), &tsv);
+    println!("scale-4g: done hard_fail={hard_fail} elapsed={:.1}s\n{tsv}", t0.elapsed().as_secs_f64());
+}
+
 fn oom_workloads() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
         (
@@ -960,6 +1055,7 @@ fn main() {
     let run = move || match mode.as_str() {
         "scale-1g" => mode_scale_1g(&work_dir, &results_dir),
         "scale-2g" => mode_scale_2g(&work_dir, &results_dir),
+        "scale-4g" => mode_scale_4g(&work_dir, &results_dir),
         "oom-sweep" => mode_oom_sweep(&work_dir, &results_dir),
         other => {
             eprintln!("unknown mode: {other}");
