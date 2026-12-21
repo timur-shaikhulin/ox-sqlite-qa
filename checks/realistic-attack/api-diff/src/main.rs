@@ -754,6 +754,7 @@ fn suite_callbacks(work_dir: &Path, rep: &mut Reporter) {
         out.extend(c_exec(db, "SELECT udf_t(0), udf_t(1), udf_t(2), udf_t(3), udf_t(4);").unwrap());
         if let Err(e) = c_exec(db, "SELECT udf_t(9);") { errs.push(format!("udf_err:{}", e.0)); }
         out.extend(c_exec(db, "SELECT grp, mysum(v) FROM items GROUP BY grp ORDER BY grp COLLATE REVC;").unwrap());
+        out.extend(c_exec(db, "SELECT mysum(v) FROM items WHERE 0;").unwrap());
         out.extend(c_exec(db, "SELECT id, wsum(v) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM items ORDER BY id;").unwrap());
         out.extend(c_exec(db, "SELECT nested_cnt();").unwrap());
         // Recursive trigger
@@ -829,7 +830,12 @@ fn suite_callbacks(work_dir: &Path, rep: &mut Reporter) {
         };
         let agg_fin = |l: &mut Library, ctx: Option<Handle<sqlite3_context>>| {
             let Some(c) = ctx else { return };
-            let cur = l.sqlite3_aggregate_context(c, 0).map(|b| i64::from_ne_bytes(b[..8].try_into().unwrap())).unwrap_or(0);
+            let cur = if l.sqlite3_aggregate_context(c, 0).is_some() {
+                let b = l.sqlite3_aggregate_context(c, 8).unwrap();
+                i64::from_ne_bytes(b[..8].try_into().unwrap())
+            } else {
+                0
+            };
             l.sqlite3_result_int64(c, cur);
         };
         lib.sqlite3_create_function_v2(db, "mysum", 1, FunctionFlags::SQLITE_UTF8, None, Some(Box::new(agg_step)), Some(Box::new(agg_fin))).map_err(|e| format!("{e:?}"))?;
@@ -883,6 +889,7 @@ fn suite_callbacks(work_dir: &Path, rep: &mut Reporter) {
         out.extend(ox_exec(&mut lib, db, "SELECT udf_t(0), udf_t(1), udf_t(2), udf_t(3), udf_t(4);").map_err(|e| format!("{e:?}"))?);
         if let Err(e) = ox_exec(&mut lib, db, "SELECT udf_t(9);") { errs.push(format!("udf_err:{}", e.0)); }
         out.extend(ox_exec(&mut lib, db, "SELECT grp, mysum(v) FROM items GROUP BY grp ORDER BY grp COLLATE REVC;").map_err(|e| format!("{e:?}"))?);
+        out.extend(ox_exec(&mut lib, db, "SELECT mysum(v) FROM items WHERE 0;").map_err(|e| format!("{e:?}"))?);
         out.extend(ox_exec(&mut lib, db, "SELECT id, wsum(v) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) FROM items ORDER BY id;").map_err(|e| format!("{e:?}"))?);
         out.extend(ox_exec(&mut lib, db, "SELECT nested_cnt();").map_err(|e| format!("{e:?}"))?);
         ox_exec(&mut lib, db, "PRAGMA recursive_triggers=ON; CREATE TABLE rt(n INT); CREATE TRIGGER tr AFTER INSERT ON rt WHEN NEW.n < 15 BEGIN INSERT INTO rt VALUES (NEW.n + 1); END; INSERT INTO rt VALUES (1);").map_err(|e| format!("{e:?}"))?;
@@ -1095,63 +1102,100 @@ fn suite_serialize_oom_probes(rep: &mut Reporter) {
     let orig_tight = unsafe {
         let mut db = ptr::null_mut();
         sqlite3_open_v2(c":memory:".as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, ptr::null());
+        let mut buf = orig_bytes.clone();
         sqlite3_hard_heap_limit64(4096);
-        let p = sqlite3_malloc64(orig_bytes.len() as u64) as *mut u8;
-        let res = if p.is_null() {
-            "NULL_MALLOC_NOMEM".to_string()
-        } else {
-            ptr::copy_nonoverlapping(orig_bytes.as_ptr(), p, orig_bytes.len());
-            let rc = sqlite3_deserialize(db, c"main".as_ptr(), p, orig_bytes.len() as i64, orig_bytes.len() as i64, SQLITE_DESERIALIZE_FREEONCLOSE_C);
-            format!("rc={rc}")
-        };
+        let rc = sqlite3_deserialize(
+            db,
+            c"main".as_ptr(),
+            buf.as_mut_ptr(),
+            buf.len() as i64,
+            buf.len() as i64,
+            SQLITE_DESERIALIZE_READONLY_C,
+        );
         sqlite3_hard_heap_limit64(0);
         sqlite3_close_v2(db);
-        res
+        format!("rc={rc}")
     };
     let ox_tight = catch_unwind(AssertUnwindSafe(|| {
         let mut lib = Library::new();
         let db = lib.sqlite3_open_v2(":memory:", OpenFlags(OpenFlags::SQLITE_OPEN_READWRITE.0 | OpenFlags::SQLITE_OPEN_CREATE.0), None).unwrap();
         let mut buf = orig_bytes.clone();
         lib.sqlite3_hard_heap_limit64(4096);
-        let r = lib.sqlite3_deserialize(db, Some("main"), Some(&mut buf), orig_bytes.len() as i64, DeserializeFlags(DeserializeFlags::SQLITE_DESERIALIZE_FREEONCLOSE.0));
+        let r = lib.sqlite3_deserialize(
+            db,
+            Some("main"),
+            Some(&mut buf),
+            orig_bytes.len() as i64,
+            DeserializeFlags::SQLITE_DESERIALIZE_READONLY,
+        );
         lib.sqlite3_hard_heap_limit64(0);
         let _ = lib.sqlite3_close_v2(db);
         match r {
-            Ok(()) => "OK".to_string(),
-            Err(e) => format!("ERR({}:{})", e.extended_code, e.message.unwrap_or_default()),
+            Ok(()) => "rc=0".to_string(),
+            Err(e) => format!("rc={}", e.extended_code),
         }
     }));
     match ox_tight {
-        Ok(s) => rep.record("serialize_oom", "deserialize_under_tight_heap_limit", "SAME", &orig_tight, &s, "no panic"),
+        Ok(s) => rep.record(
+            "serialize_oom",
+            "deserialize_under_tight_heap_limit",
+            if s == orig_tight { "SAME" } else { "DIFF" },
+            &orig_tight,
+            &s,
+            "no panic",
+        ),
         Err(p) => rep.record("serialize_oom", "deserialize_under_tight_heap_limit", "PANIC", &orig_tight, &fmt_panic(p), "panicked instead of returning SQLITE_NOMEM"),
     }
 
-    let big60 = vec![0u8; 60 * 1024 * 1024];
+    let mut big60_db = vec![0u8; 60 * 1024 * 1024];
+    big60_db[..orig_bytes.len()].copy_from_slice(&orig_bytes);
     let ox_d60 = catch_unwind(AssertUnwindSafe(|| {
         let mut lib = Library::new();
         let db = lib.sqlite3_open_v2(":memory:", OpenFlags(OpenFlags::SQLITE_OPEN_READWRITE.0 | OpenFlags::SQLITE_OPEN_CREATE.0), None).unwrap();
-        let mut buf = big60.clone();
-        let buf_len = buf.len() as i64;
-        let r = lib.sqlite3_deserialize(db, Some("main"), Some(&mut buf), buf_len, DeserializeFlags(DeserializeFlags::SQLITE_DESERIALIZE_FREEONCLOSE.0));
-        let _ = lib.sqlite3_close_v2(db);
-        match r {
-            Ok(()) => "OK".to_string(),
+        let mut buf = big60_db.clone();
+        let r = lib.sqlite3_deserialize(
+            db,
+            Some("main"),
+            Some(&mut buf),
+            orig_bytes.len() as i64,
+            DeserializeFlags::SQLITE_DESERIALIZE_READONLY,
+        );
+        let out = match r {
+            Ok(()) => {
+                let ic = ox_exec(&mut lib, db, "PRAGMA integrity_check;").map(|v| v.join(",")).unwrap_or_else(|e| format!("ERR({})", e.0));
+                format!("rc=0 ic={ic}")
+            }
             Err(e) => format!("ERR({})", e.extended_code),
-        }
+        };
+        let _ = lib.sqlite3_close_v2(db);
+        out
     }));
     let orig_d60 = unsafe {
         let mut db = ptr::null_mut();
         sqlite3_open_v2(c":memory:".as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, ptr::null());
-        let p = sqlite3_malloc64(big60.len() as u64) as *mut u8;
-        let rc = sqlite3_deserialize(db, c"main".as_ptr(), p, big60.len() as i64, big60.len() as i64, SQLITE_DESERIALIZE_FREEONCLOSE_C);
+        let mut buf = big60_db.clone();
+        let rc = sqlite3_deserialize(
+            db,
+            c"main".as_ptr(),
+            buf.as_mut_ptr(),
+            orig_bytes.len() as i64,
+            buf.len() as i64,
+            SQLITE_DESERIALIZE_READONLY_C,
+        );
+        let ic = if rc == SQLITE_OK {
+            c_exec(db, "PRAGMA integrity_check;").map(|v| v.join(",")).unwrap_or_else(|e| format!("ERR({})", e.0))
+        } else {
+            "skip".to_string()
+        };
         sqlite3_close_v2(db);
-        format!("rc={rc}")
+        format!("rc={rc} ic={ic}")
     };
     match ox_d60 {
-        Ok(s) => rep.record("serialize_oom", "deserialize_60mb_fresh_conn", if s == "OK" { "SAME" } else { "DIFF" }, &orig_d60, &s, ""),
+        Ok(s) => rep.record("serialize_oom", "deserialize_60mb_fresh_conn", if s == orig_d60 { "SAME" } else { "DIFF" }, &orig_d60, &s, ""),
         Err(p) => rep.record("serialize_oom", "deserialize_60mb_fresh_conn", "PANIC", &orig_d60, &fmt_panic(p), "panicked on 60 MiB deserialize"),
     }
 
+    let big60 = vec![0u8; 60 * 1024 * 1024];
     let ox_bb60 = catch_unwind(AssertUnwindSafe(|| {
         let mut lib = Library::new();
         let db = lib.sqlite3_open_v2(":memory:", OpenFlags(OpenFlags::SQLITE_OPEN_READWRITE.0 | OpenFlags::SQLITE_OPEN_CREATE.0), None).unwrap();
@@ -1159,9 +1203,20 @@ fn suite_serialize_oom_probes(rep: &mut Reporter) {
         let (st, _) = lib.sqlite3_prepare_v2(db, Some(b"INSERT INTO t VALUES (?1);")).unwrap();
         let st = st.unwrap();
         let r = lib.sqlite3_bind_blob(st, 1, Some(&big60));
-        let _ = lib.sqlite3_finalize(st);
+        let out = match r {
+            Ok(()) => {
+                let s = match lib.sqlite3_step(st) { Ok(Step::Done) => SQLITE_DONE, Ok(Step::Row) => SQLITE_ROW, Err(e) => e.extended_code };
+                let _ = lib.sqlite3_finalize(st);
+                let len = ox_exec(&mut lib, db, "SELECT length(b) FROM t;").map(|v| v.join(",")).unwrap_or_else(|e| format!("ERR({})", e.0));
+                format!("rc=0 step={s} len={len}")
+            }
+            Err(e) => {
+                let _ = lib.sqlite3_finalize(st);
+                format!("ERR({})", e.extended_code)
+            }
+        };
         let _ = lib.sqlite3_close_v2(db);
-        match r { Ok(()) => "OK".to_string(), Err(e) => format!("ERR({})", e.extended_code) }
+        out
     }));
     let orig_bb60 = unsafe {
         let mut db = ptr::null_mut();
@@ -1170,12 +1225,18 @@ fn suite_serialize_oom_probes(rep: &mut Reporter) {
         let mut st = ptr::null_mut();
         sqlite3_prepare_v2(db, c"INSERT INTO t VALUES (?1);".as_ptr(), -1, &mut st, ptr::null_mut());
         let rc = sqlite3_bind_blob(st, 1, big60.as_ptr() as *const c_void, big60.len() as c_int, SQLITE_TRANSIENT);
+        let s = if rc == SQLITE_OK { sqlite3_step(st) } else { -1 };
         sqlite3_finalize(st);
+        let len = if rc == SQLITE_OK && s == SQLITE_DONE {
+            c_exec(db, "SELECT length(b) FROM t;").map(|v| v.join(",")).unwrap_or_else(|e| format!("ERR({})", e.0))
+        } else {
+            "skip".to_string()
+        };
         sqlite3_close_v2(db);
-        format!("rc={rc}")
+        format!("rc={rc} step={s} len={len}")
     };
     match ox_bb60 {
-        Ok(s) => rep.record("serialize_oom", "bind_blob_60mb_fresh_conn", if s == "OK" { "SAME" } else { "DIFF" }, &orig_bb60, &s, ""),
+        Ok(s) => rep.record("serialize_oom", "bind_blob_60mb_fresh_conn", if s == orig_bb60 { "SAME" } else { "DIFF" }, &orig_bb60, &s, ""),
         Err(p) => rep.record("serialize_oom", "bind_blob_60mb_fresh_conn", "PANIC", &orig_bb60, &fmt_panic(p), "panicked on 60 MiB bind_blob"),
     }
 
@@ -1187,9 +1248,20 @@ fn suite_serialize_oom_probes(rep: &mut Reporter) {
         let (st, _) = lib.sqlite3_prepare_v2(db, Some(b"INSERT INTO t VALUES (?1);")).unwrap();
         let st = st.unwrap();
         let r = lib.sqlite3_bind_text(st, 1, Some(&txt60));
-        let _ = lib.sqlite3_finalize(st);
+        let out = match r {
+            Ok(()) => {
+                let s = match lib.sqlite3_step(st) { Ok(Step::Done) => SQLITE_DONE, Ok(Step::Row) => SQLITE_ROW, Err(e) => e.extended_code };
+                let _ = lib.sqlite3_finalize(st);
+                let len = ox_exec(&mut lib, db, "SELECT length(s) FROM t;").map(|v| v.join(",")).unwrap_or_else(|e| format!("ERR({})", e.0));
+                format!("rc=0 step={s} len={len}")
+            }
+            Err(e) => {
+                let _ = lib.sqlite3_finalize(st);
+                format!("ERR({})", e.extended_code)
+            }
+        };
         let _ = lib.sqlite3_close_v2(db);
-        match r { Ok(()) => "OK".to_string(), Err(e) => format!("ERR({})", e.extended_code) }
+        out
     }));
     let orig_bt60 = unsafe {
         let mut db = ptr::null_mut();
@@ -1198,16 +1270,22 @@ fn suite_serialize_oom_probes(rep: &mut Reporter) {
         let mut st = ptr::null_mut();
         sqlite3_prepare_v2(db, c"INSERT INTO t VALUES (?1);".as_ptr(), -1, &mut st, ptr::null_mut());
         let rc = sqlite3_bind_text(st, 1, txt60.as_ptr() as *const c_char, txt60.len() as c_int, SQLITE_TRANSIENT);
+        let s = if rc == SQLITE_OK { sqlite3_step(st) } else { -1 };
         sqlite3_finalize(st);
+        let len = if rc == SQLITE_OK && s == SQLITE_DONE {
+            c_exec(db, "SELECT length(s) FROM t;").map(|v| v.join(",")).unwrap_or_else(|e| format!("ERR({})", e.0))
+        } else {
+            "skip".to_string()
+        };
         sqlite3_close_v2(db);
-        format!("rc={rc}")
+        format!("rc={rc} step={s} len={len}")
     };
     match ox_bt60 {
-        Ok(s) => rep.record("serialize_oom", "bind_text_60mb_fresh_conn", if s == "OK" { "SAME" } else { "DIFF" }, &orig_bt60, &s, ""),
+        Ok(s) => rep.record("serialize_oom", "bind_text_60mb_fresh_conn", if s == orig_bt60 { "SAME" } else { "DIFF" }, &orig_bt60, &s, ""),
         Err(p) => rep.record("serialize_oom", "bind_text_60mb_fresh_conn", "PANIC", &orig_bt60, &fmt_panic(p), "panicked on 60 MiB bind_text"),
     }
 
-    let mut sql60 = Vec::with_capacity(60 * 1024 * 1024 + 16);
+    let mut sql60 = Vec::with_capacity(60 * 1024 * 1024 + 18);
     sql60.extend_from_slice(b"SELECT length('");
     sql60.extend_from_slice(&txt60);
     sql60.extend_from_slice(b"');");
@@ -1215,21 +1293,41 @@ fn suite_serialize_oom_probes(rep: &mut Reporter) {
         let mut lib = Library::new();
         let db = lib.sqlite3_open_v2(":memory:", OpenFlags(OpenFlags::SQLITE_OPEN_READWRITE.0 | OpenFlags::SQLITE_OPEN_CREATE.0), None).unwrap();
         let r = lib.sqlite3_prepare_v2(db, Some(&sql60));
-        if let Ok((Some(st), _)) = r { let _ = lib.sqlite3_finalize(st); }
+        let out = match r {
+            Ok((Some(st), _)) => {
+                let (s, len) = match lib.sqlite3_step(st) {
+                    Ok(Step::Row) => (SQLITE_ROW, lib.sqlite3_column_int64(st, 0).to_string()),
+                    Ok(Step::Done) => (SQLITE_DONE, "none".to_string()),
+                    Err(e) => (e.extended_code, "err".to_string()),
+                };
+                let _ = lib.sqlite3_finalize(st);
+                format!("rc=0 step={s} len={len}")
+            }
+            Ok((None, _)) => "rc=0 stmt=none".to_string(),
+            Err(e) => format!("ERR({})", e.extended_code),
+        };
         let _ = lib.sqlite3_close_v2(db);
-        match r { Ok(_) => "OK".to_string(), Err(e) => format!("ERR({})", e.extended_code) }
+        out
     }));
     let orig_p60 = unsafe {
         let mut db = ptr::null_mut();
         sqlite3_open_v2(c":memory:".as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, ptr::null());
         let mut st = ptr::null_mut();
         let rc = sqlite3_prepare_v2(db, sql60.as_ptr() as *const c_char, sql60.len() as c_int, &mut st, ptr::null_mut());
-        if !st.is_null() { sqlite3_finalize(st); }
+        let out = if rc == SQLITE_OK && !st.is_null() {
+            let s = sqlite3_step(st);
+            let len = if s == SQLITE_ROW { sqlite3_column_int64(st, 0).to_string() } else { "none".to_string() };
+            sqlite3_finalize(st);
+            format!("rc={rc} step={s} len={len}")
+        } else {
+            if !st.is_null() { sqlite3_finalize(st); }
+            format!("rc={rc}")
+        };
         sqlite3_close_v2(db);
-        format!("rc={rc}")
+        out
     };
     match ox_p60 {
-        Ok(s) => rep.record("serialize_oom", "prepare_60mb_fresh_conn", if s == "OK" { "SAME" } else { "DIFF" }, &orig_p60, &s, ""),
+        Ok(s) => rep.record("serialize_oom", "prepare_60mb_fresh_conn", if s == orig_p60 { "SAME" } else { "DIFF" }, &orig_p60, &s, ""),
         Err(p) => rep.record("serialize_oom", "prepare_60mb_fresh_conn", "PANIC", &orig_p60, &fmt_panic(p), "panicked on 60 MiB prepare_v2"),
     }
 }

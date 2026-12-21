@@ -121,16 +121,19 @@ fn probe_wal_pool(work_dir: &Path) -> Result<String, String> {
             if tid < 4 {
                 for i in 0..25i64 {
                     let id = tid * 100 + i;
-                    let tx = conn.transaction().map_err(|e| format!("{e}"))?;
+                    let mut tx = conn.transaction().map_err(|e| format!("{e}"))?;
                     tx.execute(
                         "INSERT INTO kv(id, v) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET v = v + excluded.v",
                         params![id, i + 1],
                     )
                     .map_err(|e| format!("{e}"))?;
-                    let sp = tx.unchecked_transaction().map_err(|e| format!("{e}"))?;
-                    sp.execute("INSERT INTO kv(id, v) VALUES (?1, -1)", params![id + 10000])
-                        .map_err(|e| format!("{e}"))?;
-                    sp.rollback().map_err(|e| format!("{e}"))?;
+                    {
+                        let mut sp = tx.savepoint().map_err(|e| format!("{e}"))?;
+                        sp.execute("INSERT INTO kv(id, v) VALUES (?1, -1)", params![id + 10000])
+                            .map_err(|e| format!("{e}"))?;
+                        sp.rollback().map_err(|e| format!("{e}"))?;
+                        sp.finish().map_err(|e| format!("{e}"))?;
+                    }
                     tx.commit().map_err(|e| format!("{e}"))?;
                     cnt.fetch_add(1, Ordering::Relaxed);
                 }
@@ -319,6 +322,14 @@ fn probe_callbacks_blob_backup_session() -> Result<String, String> {
 
     conn.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT, v INT, b BLOB);")
         .map_err(|e| format!("{e}"))?;
+    conn.execute("INSERT INTO t VALUES (100,'pre',1,NULL)", [])
+        .map_err(|e| format!("{e}"))?;
+    conn.execute("DELETE FROM t WHERE id=100", [])
+        .map_err(|e| format!("{e}"))?;
+    let pre_cnt = pre.load(Ordering::Relaxed);
+    if pre_cnt < 2 {
+        return Err(format!("expected preupdate_hook count >= 2, got {pre_cnt}"));
+    }
     let cs = {
         let mut sess = Session::new(&conn).map_err(|e| format!("{e}"))?;
         sess.attach(Some("t")).map_err(|e| format!("{e}"))?;
@@ -407,8 +418,14 @@ fn probe_large_blob_and_deser() -> Result<String, String> {
 }
 
 fn probe_deserialize_60mb() -> Result<String, String> {
+    let src = Connection::open_in_memory().map_err(|e| format!("{e}"))?;
+    src.execute_batch("CREATE TABLE s(x INT); INSERT INTO s VALUES (1);")
+        .map_err(|e| format!("{e}"))?;
+    let ser = src.serialize(MAIN_DB).map_err(|e| format!("{e}"))?;
+    let ser_vec = ser.to_vec();
+    let mut big = vec![0u8; 60 * 1024 * 1024];
+    big[..ser_vec.len()].copy_from_slice(&ser_vec);
     let mut conn = Connection::open_in_memory().map_err(|e| format!("{e}"))?;
-    let big = vec![0u8; 60_000_000];
     let r = catch_unwind(AssertUnwindSafe(|| {
         conn.deserialize(MAIN_DB, OwnedData::from_vec(big), true)
     }));
