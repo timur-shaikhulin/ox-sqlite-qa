@@ -1,3 +1,4 @@
 build/
 results/
 .results-*/
+ci/qa-shell/Cargo.lock
