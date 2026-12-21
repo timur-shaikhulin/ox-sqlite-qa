@@ -1,5 +1,5 @@
 name: Build both sqlite3 shells
-description: Builds the original sqlite3 shell and the same shell linked with ox-sqlite, on Linux x64
+description: Builds the original sqlite3 driver and the ox-sqlite driver with shared ci/qa-shell, on Linux x64, with tiered caching
 inputs:
   ox-repo:
     description: owner/name of the ox-sqlite repository
@@ -14,11 +14,50 @@ runs:
     - shell: bash
       run: |
         [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] || { echo "::error::QA runs on Linux x64 only"; exit 1; }
-        sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null
+        command -v unzip >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null; }
+    - id: meta
+      shell: bash
+      env:
+        OX_SQLITE_REPO: ${{ inputs.ox-repo }}
+        OX_SQLITE_TOKEN: ${{ inputs.ox-token }}
+      run: |
+        ci/fetch_ox_src.sh
+        {
+          echo "ox_commit=$(git -C build/ox-src rev-parse HEAD)"
+          echo "rustc=$(rustc -V | sha256sum | awk '{print substr($1,1,12)}')"
+        } >>"$GITHUB_OUTPUT"
     - uses: actions/cache@v4
       with:
-        path: build/src
-        key: sqlite-src-${{ hashFiles('ci/versions.env') }}
+        path: |
+          build/src
+          build/orig/libsqlite3_orig.a
+          build/orig/.lib.stamp
+          build/orig-san/sqlite3
+          build/orig-san/.stamp
+        key: sqlite-orig-v1-${{ hashFiles('ci/versions.env', 'ci/sqlite-flags.txt') }}
+        restore-keys: sqlite-orig-v1-
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: cargo-registry-v1-${{ steps.meta.outputs.ox_commit }}
+        restore-keys: cargo-registry-v1-
+    - uses: actions/cache@v4
+      with:
+        path: |
+          build/qa-shell-orig-target/release
+          build/qa-shell-ox-target/release
+          build/orig/sqlite3
+          build/orig/.stamp
+          build/ox/sqlite3
+          build/ox/.stamp
+          build/ox/COMMIT
+        key: qa-shell-v1-${{ steps.meta.outputs.rustc }}-${{ steps.meta.outputs.ox_commit }}-${{ hashFiles('ci/qa-shell/**', 'ci/versions.env', 'ci/sqlite-flags.txt', 'ci/build_orig.sh', 'ci/build_ox.sh') }}
+        restore-keys: |
+          qa-shell-v1-${{ steps.meta.outputs.rustc }}-${{ steps.meta.outputs.ox_commit }}-
+          qa-shell-v1-${{ steps.meta.outputs.rustc }}-
     - shell: bash
       run: ci/build_orig.sh san
     - shell: bash
