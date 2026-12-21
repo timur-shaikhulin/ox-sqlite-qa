@@ -4,4 +4,5 @@ One line per merged check: date, pull request, check, volume run in CI, issues o
 
 - 2026-12-21 | #1 | Check 0 (CI builds both engines) | 1 smoke scenario (`corpus/kept/smoke.sql`) + cross-check: 1 SAME, 0 DIFF, 0 XDIFF, 0 FLAKY, 0 ERROR (run 50739487822) | none found | ox-sqlite `0fb185cddfbc4587a6f58004b3c0e18ad8235fa9`, SQLite `3.55.0` (`c63252be05c68d554991a6c822b67595ea358916`)
 - 2026-12-21 | #3 | Check 4 (Rust-specific) | 14 SQL suites (release + overflow-checked), 13 TZ formats, 12 limits, 8 FS/URI/VFS, 12 `ox-rusqlite` probes (run 50747126583) | #4 (`likelihood:high`) | ox-sqlite `1eb0dee64d9bbd10ba1ea47e102a6d7fd75f9768`, SQLite `3.55.0` (`c63252be05c68d554991a6c822b67595ea358916`)
+- 2026-12-21 | #6 | Check 2b (fuzzcheck corpus) | 249 `fuzz_db` (245 SAME, 4 flaky on orig), 302 `fuzz_sql` (302 SAME), 300 `synth_db` (300 SAME) across release + overflow-checked builds: 0 DIFF/PANIC/HANG (run 50803267161) | none found | ox-sqlite `1eb0dee64d9bbd10ba1ea47e102a6d7fd75f9768`, SQLite `3.55.0` (`c63252be05c68d554991a6c822b67595ea358916`)
 
