@@ -8,7 +8,7 @@ Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap
 |---|---|---|---|---|---|
 | 0 | CI builds both shells from the same SQLite version and the suite is green (`ci/versions.env`, `ci/sqlite-flags.txt`) | README, "CI setup" | done | 2026-12-21 | Shared `ci/qa-shell` driver built against SQLite 3.55.0 (`orig`) and `ox-sqlite` safe Rust API (`0fb185cddf`, `ox`); `corpus/kept/smoke.sql` `SAME` with cross-check `SAME` (run 50739487822) |
 | 1 | Oracle strength: plant 100+ bugs, count how many the tests catch | oracle-strength.md | todo | | |
-| 2a | SQLite's tests: sqllogictest | upstream-tests.md | todo | | |
+| 2a | SQLite's tests: sqllogictest | upstream-tests.md | done | 2026-12-21 | 622/622 files (210,786 stmts + 5,729,093 queries = 5,939,879 ops): 0 DIFF/ORDER_DIFF/PANIC/INTEGRITY_DIFF/CROSS_DIFF; `orig_exp_fail=3 / ox_exp_fail=3` in `evidence/` (run 50819756440) |
 | 2b | SQLite's tests: fuzzcheck corpus | upstream-tests.md | done | 2026-12-21 | 245/249 `fuzz_db` SAME (4 flaky on orig), 302/302 `fuzz_sql` SAME, 300/300 `synth_db` SAME; 0 DIFF/PANIC/HANG across release and overflow-checked builds (run 50803267161) |
 | 2c | SQLite's tests: TCL suite | upstream-tests.md | todo | | |
 | 4 | Rust-specific: panics, integer and text semantics, Miri and sanitizers | rust-specific.md | done | 2026-12-21 | 14/14 overflow-checked+debug-assertions SAME, 13/13 TZ SAME, 8/8 FS SAME, 12/12 ox-rusqlite probes PASS; filed #4 (`likelihood:high`, single-call >~55 MiB `SQLITE_NOMEM`) (run 50747126583) |
@@ -22,7 +22,7 @@ Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap
 Do not call a release ready while any of these is false:
 
 - [ ] Check 1 was run on this version and every module's catch rate is 80% or more.
-- [ ] Checks 2a and 2b pass with no failure that the original does not have.
+- [x] Checks 2a and 2b pass with no failure that the original does not have.
 - [ ] No open issue labelled `likelihood:high`, and none labelled `crash`, `panic` or `file-differs` with `likelihood:medium`.
 - [ ] The last CI run on `main` is green: every scenario in `regressions/` belongs to an open, known bug or is SAME.
 - [ ] Every `blocked` row and every open `qa-gap` issue is listed in the release notes as not verified.
