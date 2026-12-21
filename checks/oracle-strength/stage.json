@@ -1,0 +1,1 @@
+{"tiers": ["suite", "fuzzcheck", "sqllogictest"], "mutants": "all", "deadline_s": 15600}
