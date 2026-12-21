@@ -15,9 +15,10 @@ fail=0
 no() { echo "::error::$*"; fail=1; }
 
 issue_state() { # N -> "open|closed bug|nobug issue|pr", or "" if it does not exist
+  # (closed as a known limitation: still there by the owner's decision, so it counts as open)
   local r s
   for r in ${BUG_REPO:-} "$GH_REPO"; do
-    s=$($GH api "repos/$r/issues/$1" --jq '[.state, (if ([.labels[].name]|index("bug")) then "bug" else "nobug" end), (if .pull_request then "pr" else "issue" end)] | join(" ")' 2>/dev/null || true)
+    s=$($GH api "repos/$r/issues/$1" --jq '[(if ([.labels[].name]|index("known-limitation")) then "open" else .state end), (if ([.labels[].name]|index("bug")) then "bug" else "nobug" end), (if .pull_request then "pr" else "issue" end)] | join(" ")' 2>/dev/null || true)
     case "$s" in ""|*pr) ;; *) echo "$s"; return ;; esac
   done
   echo "${s:-}"

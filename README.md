@@ -37,7 +37,7 @@ Quality assurance of ox-sqlite, the Rust crate machine-translated from SQLite. A
 2. **Suite** (`ci/run_suite.sh`): builds the original SQLite C engine and `ox-sqlite` through the shared dual-backend Rust driver (`ci/qa-shell/`) with multi-tier GitHub Actions caching (`sqlite-orig`, `cargo-registry`, and `qa-shell`), runs every scenario in `regressions/`, `corpus/` and `candidates/` on both, cross-checks the database files, shrinks differing candidates, and runs the check scripts the pull request touches. Results are in the job summary and the `results` artifact.
 3. **Merge gate** (`ci/merge_gate.sh`): fails while any difference is untriaged, anything is flaky, a check script failed, the pull request does not say `Goal reached: yes`, or its `Issues:` line is missing or wrong.
 
-It also runs every night on `main`, with the check scripts marked `NIGHTLY`.
+It also runs every night on `main`, with the check scripts marked `NIGHTLY`. Outside pull requests the last job is **`Checked COMMIT`** (`ci/verdict.sh`), named after the ox-sqlite commit it tested: it passes only when every difference is a known bug. A run of ox-sqlite's `main` also closes a bug whose reproductions all give SQLite's result, and reopens one that came back. A release of ox-sqlite needs this job on the commit it releases (`gh workflow run qa.yml -f ox_ref=COMMIT` starts it).
 
 ## Layout
 
@@ -48,7 +48,7 @@ It also runs every night on `main`, with the check scripts marked `NIGHTLY`.
 | `.agents/skills/ox-sqlite-qa/` | The tester's role and rules (`SKILL.md`), one page per check, the comparison scripts |
 | `.agents/workflows/` | The `/qa-next` and `/attack-ox-sqlite` commands for Antigravity |
 | `.github/workflows/` | `qa.yml` (suite and merge gate), `file-issue.yml` (confirm and file a bug) |
-| `ci/` | Build scripts, versions, suite, merge gate, self-test |
+| `ci/` | Build scripts, versions, suite, merge gate, the verdict outside pull requests, self-test |
 | `candidates/` | Scenarios an open pull request is trying |
 | `regressions/` | One reproduction per bug issue, named by issue number |
 | `corpus/` | Scenarios worth keeping |
