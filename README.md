@@ -60,7 +60,7 @@ It also runs every night on `main`, with the check scripts marked `NIGHTLY`.
 1. **Actions variable** `OX_SQLITE_REPO`: `owner/name` of the ox-sqlite repository (Settings → Secrets and variables → Actions → Variables).
 2. **Actions secret** `OX_SQLITE_TOKEN`: a fine-grained token with read-only "Contents" access to that one repository. Not needed once ox-sqlite is public.
 3. **Branch protection** on `main`: require a pull request and the status checks `Harness self-test`, `Suite` and `Merge gate`. This is what makes the merge rule impossible to skip.
-4. `ci/versions.env`: the SQLite version ox-sqlite was translated from, the ox-sqlite branch, and the crate directory (`OX_CRATE_DIR`) built with `ci/qa-shell/`. `ci/sqlite-flags.txt`: the compile options it was translated with. Getting these right is check 0.
+4. `ci/versions.env`: nothing to keep in step by hand. The SQLite version is read from ox-sqlite's own input, `oxlift.toml`, at the commit under test, and the crate directory (`OX_CRATE_DIR`) follows its layout; it is built with `ci/qa-shell/`. `ci/sqlite-flags.txt`: the compile options it was translated with. Getting these right is check 0.
 5. In Antigravity: open this repository as the workspace, sign in `gh` (`gh auth login`), run `/qa-next`. Do not add `.agents/` to `.gitignore`.
 
 This repository is public: issues, reports, pull requests and CI logs are visible to everyone. Nothing from a private repository may be copied into them.

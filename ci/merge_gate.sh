@@ -4,7 +4,9 @@
 #   - nothing is flaky or broken, and every check script of this pull request exited 0;
 #   - the pull request body says "Goal reached: yes" and lists the issues it filed
 #     ("Issues: #12, #13"), or says "Issues: none found".
-# Env: GH_REPO (owner/name), PR_NUMBER, GH_TOKEN. Input: results/all.tsv, results/checks.tsv.
+# Env: GH_REPO (owner/name), PR_NUMBER, GH_TOKEN; BUG_REPO (owner/name): where the product's
+# bugs are issues (the ox-sqlite repository; an issue not found there is looked for here, where
+# bugs were filed before). Input: results/all.tsv, results/checks.tsv.
 set -u
 cd "$(dirname "$0")/.."
 : "${GH_REPO:?}" "${PR_NUMBER:?}"
@@ -13,7 +15,12 @@ fail=0
 no() { echo "::error::$*"; fail=1; }
 
 issue_state() { # N -> "open|closed bug|nobug issue|pr", or "" if it does not exist
-  $GH api "repos/$GH_REPO/issues/$1" --jq '[.state, (if ([.labels[].name]|index("bug")) then "bug" else "nobug" end), (if .pull_request then "pr" else "issue" end)] | join(" ")' 2>/dev/null || true
+  local r s
+  for r in ${BUG_REPO:-} "$GH_REPO"; do
+    s=$($GH api "repos/$r/issues/$1" --jq '[.state, (if ([.labels[].name]|index("bug")) then "bug" else "nobug" end), (if .pull_request then "pr" else "issue" end)] | join(" ")' 2>/dev/null || true)
+    case "$s" in ""|*pr) ;; *) echo "$s"; return ;; esac
+  done
+  echo "${s:-}"
 }
 
 [ -f results/all.tsv ] || { no "results/all.tsv is missing: the suite did not run."; exit 1; }

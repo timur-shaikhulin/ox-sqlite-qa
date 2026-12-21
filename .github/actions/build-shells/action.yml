@@ -25,6 +25,8 @@ runs:
         {
           echo "ox_commit=$(git -C build/ox-src rev-parse HEAD)"
           echo "rustc=$(rustc -V | sha256sum | awk '{print substr($1,1,12)}')"
+          # (the SQLite version under test: ox-sqlite's oxlift.toml, through ci/versions.env)
+          echo "sqlite=$(. ci/versions.env && echo "$SQLITE_VERNUM")"
         } >>"$GITHUB_OUTPUT"
     - uses: actions/cache@v4
       with:
@@ -34,7 +36,7 @@ runs:
           build/orig/.lib.stamp
           build/orig-san/sqlite3
           build/orig-san/.stamp
-        key: sqlite-orig-v1-${{ hashFiles('ci/versions.env', 'ci/sqlite-flags.txt') }}
+        key: sqlite-orig-v1-${{ steps.meta.outputs.sqlite }}-${{ hashFiles('ci/versions.env', 'ci/sqlite-flags.txt') }}
         restore-keys: sqlite-orig-v1-
     - uses: actions/cache@v4
       with:
