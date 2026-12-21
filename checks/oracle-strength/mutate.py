@@ -10,7 +10,8 @@ turns exactly one on (0 or unset: none). The source is never committed.
 CATALOG.json is a list of objects:
   id        unique positive integer
   module    area of the engine (for the report)
-  file      path under OX_SRC, e.g. "ox-sqlite/src/engine/ir/fns/f5.rs"
+  file      path from the crate's name, e.g. "ox-sqlite/src/engine/ir/fns/f5.rs"
+            (the crate is found at OX_SRC/crates/ox-sqlite or OX_SRC/ox-sqlite)
   function  name of the Rust function that holds the line
   line      the whole source line, without leading and trailing blanks
   nth       which occurrence of that line inside the function (1 = first)
@@ -109,6 +110,9 @@ def main(argv):
         drop = {int(x) for x in argv[argv.index("--drop") + 1].split(",") if x}
     with open(catalog) as f:
         mutants = json.load(f)
+    crates = os.path.join(src, "crates")  # ox-sqlite's layout since 7270d78
+    if not os.path.isdir(os.path.join(crates, "ox-sqlite")):
+        crates = src
     files, used, ids, bad = {}, {}, set(), 0
     where = []
     for m in mutants:
@@ -118,7 +122,7 @@ def main(argv):
             err = "id must be a unique positive integer"
         ids.add(mid)
         if err is None:
-            path = os.path.join(src, m.get("file", ""))
+            path = os.path.join(crates, m.get("file", ""))
             if path not in files:
                 try:
                     with open(path) as f:
@@ -148,7 +152,7 @@ def main(argv):
     for path, lines in files.items():
         with open(path, "w") as f:
             f.write("\n".join(lines))
-    with open(os.path.join(src, "ox-sqlite/src/lib.rs"), "a") as f:
+    with open(os.path.join(crates, "ox-sqlite/src/lib.rs"), "a") as f:
         f.write(HELPER)
     return 0
 

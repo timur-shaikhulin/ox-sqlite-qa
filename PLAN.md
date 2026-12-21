@@ -7,7 +7,7 @@ Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap
 | # | Check | Page | Status | Last run | Result |
 |---|---|---|---|---|---|
 | 0 | CI builds both shells from the same SQLite version and the suite is green (`ci/versions.env`, `ci/sqlite-flags.txt`) | README, "CI setup" | done | 2026-12-21 | Shared `ci/qa-shell` driver built against SQLite 3.55.0 (`orig`) and `ox-sqlite` safe Rust API (`0fb185cddf`, `ox`); `corpus/kept/smoke.sql` `SAME` with cross-check `SAME` (run 50739487822) |
-| 1 | Oracle strength: plant 100+ bugs, count how many the tests catch | oracle-strength.md | todo | | |
+| 1 | Oracle strength: plant 100+ bugs, count how many the tests catch | oracle-strength.md | in progress #17 | | |
 | 2a | SQLite's tests: sqllogictest | upstream-tests.md | done | 2026-12-21 | 622/622 files (210,786 stmts + 5,729,093 queries = 5,939,879 ops): 0 DIFF/ORDER_DIFF/PANIC/INTEGRITY_DIFF/CROSS_DIFF; `orig_exp_fail=3 / ox_exp_fail=3` in `evidence/` (run 50819756440) |
 | 2b | SQLite's tests: fuzzcheck corpus | upstream-tests.md | done | 2026-12-21 | 245/249 `fuzz_db` SAME (4 flaky on orig), 302/302 `fuzz_sql` SAME, 300/300 `synth_db` SAME; 0 DIFF/PANIC/HANG across release and overflow-checked builds (run 50803267161) |
 | 2c | SQLite's tests: TCL suite | upstream-tests.md | done | 2026-12-21 | 1,211 files processed (857 executed, 351,111 orig / 350,843 ox cases; 354 skipped, `qa-gap` #14): 851 SAME, 0 PANIC/HANG, filed `ox-sqlite#17` (`likelihood:medium`, `wrong-result`: `PRAGMA mmap_size` resets to 0), 4 OOM repros commented on `ox-sqlite#15` (`bigsort`/`triggerC`/`vacuum6`/`view3`), 1 75s soak cutoff (`fuzz.test`, 19,401/19,401 shared SAME) (run 50878182732) |
