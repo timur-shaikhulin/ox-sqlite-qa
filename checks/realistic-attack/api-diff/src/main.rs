@@ -10,11 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use ox_sqlite::{
-    sqlite3, sqlite3_context, sqlite3_stmt, sqlite3_value, Datatype, DeserializeFlags,
+    sqlite3, sqlite3_context, sqlite3_value, Datatype, DeserializeFlags,
     Error as OxError, FunctionFlags, Handle, Library, OpenFlags, ResultCode, SerializeFlags, Step,
     TextEncoding, TraceEvent, TraceFlags, SQLITE_CHANGESET_ABORT, SQLITE_CHANGESET_OMIT,
     SQLITE_CHANGESET_REPLACE, SQLITE_DELETE, SQLITE_DENY, SQLITE_IGNORE, SQLITE_OK, SQLITE_READ,
-    SQLITE_UPDATE,
 };
 
 const SQLITE_ROW: c_int = 100;
@@ -1132,7 +1131,8 @@ fn suite_serialize_oom_probes(rep: &mut Reporter) {
         let mut lib = Library::new();
         let db = lib.sqlite3_open_v2(":memory:", OpenFlags(OpenFlags::SQLITE_OPEN_READWRITE.0 | OpenFlags::SQLITE_OPEN_CREATE.0), None).unwrap();
         let mut buf = big60.clone();
-        let r = lib.sqlite3_deserialize(db, Some("main"), Some(&mut buf), buf.len() as i64, DeserializeFlags(DeserializeFlags::SQLITE_DESERIALIZE_FREEONCLOSE.0));
+        let buf_len = buf.len() as i64;
+        let r = lib.sqlite3_deserialize(db, Some("main"), Some(&mut buf), buf_len, DeserializeFlags(DeserializeFlags::SQLITE_DESERIALIZE_FREEONCLOSE.0));
         let _ = lib.sqlite3_close_v2(db);
         match r {
             Ok(()) => "OK".to_string(),
@@ -1374,8 +1374,8 @@ fn suite_math_edges(rep: &mut Reporter) {
         let res = if s == SQLITE_ROW {
             let ty = unsafe { sqlite3_column_type(st, 0) };
             let bits = match ty {
-                SQLITE_INTEGER => unsafe { sqlite3_column_int64(st, 0) } as u64,
-                SQLITE_FLOAT => unsafe { sqlite3_column_double(st, 0) }.to_bits(),
+                SQLITE_INTEGER => (unsafe { sqlite3_column_int64(st, 0) }) as u64,
+                SQLITE_FLOAT => (unsafe { sqlite3_column_double(st, 0) }).to_bits(),
                 _ => 0,
             };
             let p = unsafe { sqlite3_column_text(st, 0) };
