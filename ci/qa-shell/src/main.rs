@@ -299,11 +299,11 @@ mod backend {
     }
 
     pub struct Engine {
-        lib: Library,
+        lib: Library<'static>,
         db: Option<Handle<sqlite3>>,
     }
 
-    fn map_error(lib: &mut Library, err: OxError) -> DbError {
+    fn map_error(lib: &mut Library<'static>, err: OxError) -> DbError {
         let message = err.message.unwrap_or_else(|| {
             lib.sqlite3_errstr(ResultCode(err.code))
                 .map(|s| s.to_string_lossy().into_owned())
