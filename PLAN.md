@@ -9,7 +9,7 @@ Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap
 | 0 | CI builds both shells from the same SQLite version and the suite is green (`ci/versions.env`, `ci/sqlite-flags.txt`) | README, "CI setup" | done | 2026-12-21 | Shared `ci/qa-shell` driver built against SQLite 3.55.0 (`orig`) and `ox-sqlite` safe Rust API (`0fb185cddf`, `ox`); `corpus/kept/smoke.sql` `SAME` with cross-check `SAME` (run 50739487822) |
 | 1 | Oracle strength: plant 100+ bugs, count how many the tests catch | oracle-strength.md | todo | | |
 | 2a | SQLite's tests: sqllogictest | upstream-tests.md | todo | | |
-| 2b | SQLite's tests: fuzzcheck corpus | upstream-tests.md | todo | | |
+| 2b | SQLite's tests: fuzzcheck corpus | upstream-tests.md | done | 2026-12-21 | 245/249 `fuzz_db` SAME (4 flaky on orig), 302/302 `fuzz_sql` SAME, 300/300 `synth_db` SAME; 0 DIFF/PANIC/HANG across release and overflow-checked builds (run 50803267161) |
 | 2c | SQLite's tests: TCL suite | upstream-tests.md | todo | | |
 | 4 | Rust-specific: panics, integer and text semantics, Miri and sanitizers | rust-specific.md | done | 2026-12-21 | 14/14 overflow-checked+debug-assertions SAME, 13/13 TZ SAME, 8/8 FS SAME, 12/12 ox-rusqlite probes PASS; filed #4 (`likelihood:high`, single-call >~55 MiB `SQLITE_NOMEM`) (run 50747126583) |
 | 7 | Realistic attack: rusqlite, sqlx, Diesel, SeaORM, real database files | realistic-attack.md | todo | | |
