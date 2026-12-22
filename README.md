@@ -47,7 +47,7 @@ It also runs every night on `main`, with the check scripts marked `NIGHTLY`. Out
 | `coverage.md` | One line per merged check: what ran, what was found |
 | `.agents/skills/ox-sqlite-qa/` | The tester's role and rules (`SKILL.md`), one page per check, the comparison scripts |
 | `.agents/workflows/` | The `/qa-next` and `/attack-ox-sqlite` commands for Antigravity |
-| `.github/workflows/` | `qa.yml` (suite and merge gate), `file-issue.yml` (confirm and file a bug) |
+| `.github/workflows/` | `qa.yml` (suite and merge gate), `file-issue.yml` (confirm and file a bug), `confidential.yml` (nothing from the project's private repositories is here) |
 | `ci/` | Build scripts, versions, suite, merge gate, the verdict outside pull requests, self-test |
 | `candidates/` | Scenarios an open pull request is trying |
 | `regressions/` | One reproduction per bug issue, named by issue number |
