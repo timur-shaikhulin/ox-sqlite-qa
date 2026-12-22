@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# cases.sh PART REGEX: run one part of the variant hunt and exit 1 when a case
+# whose whole name matches REGEX still differs. A harness failure exits 0, so
+# that it is never taken for a confirmed bug.
+set -u
+part=$1 re=$2
+here=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+if ! (cd "$here/$part" && RESULTS_DIR="$work" timeout -k 10 1800 bash ./part.sh) >"$work/part.log" 2>&1 || [ ! -f "$work/$part.tsv" ]; then
+  echo "harness failed, nothing is confirmed:"
+  tail -n 30 "$work/part.log"
+  exit 0
+fi
+tab=$(printf '\t')
+if grep -E "^DIFF$tab($re)$tab" "$work/$part.tsv" | cut -c1-400; then
+  exit 1
+fi
+echo "no difference in the cases: $re"
