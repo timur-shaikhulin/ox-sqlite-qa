@@ -35,12 +35,16 @@ shell_case() { # BIN CASE TAG
   case $2 in
     shell_wal_readonly_flag) out=$(cd "$dir" && timeout -k 5 60 "$1" -readonly x.db "$sql" 2>&1) || rc=$? ;;
     shell_wal_uri_mode_ro) out=$(cd "$dir" && timeout -k 5 60 "$1" 'file:x.db?mode=ro' "$sql" 2>&1) || rc=$? ;;
+    control_original_on_unix_excl) # does SQLite fail the same way on the VFS ox-sqlite uses?
+      local uri='file:x.db?mode=ro'
+      [ "$1" = "$orig_sh" ] && uri='file:x.db?mode=ro&vfs=unix-excl'
+      out=$(cd "$dir" && timeout -k 5 60 "$1" "$uri" "$sql" 2>&1) || rc=$? ;;
     shell_wal_mode_444) chmod 444 "$dir/x.db"; out=$(cd "$dir" && timeout -k 5 60 "$1" x.db "$sql" 2>&1) || rc=$? ;;
   esac
   out=${out//"$dir"/DIR}
   printf 'rc=%s %s' "$rc" "$out" | tr '\t\n' '  '
 }
-for c in shell_wal_readonly_flag shell_wal_uri_mode_ro shell_wal_mode_444; do
+for c in shell_wal_readonly_flag shell_wal_uri_mode_ro shell_wal_mode_444 control_original_on_unix_excl; do
   report "$c" "$(shell_case "$orig_sh" "$c" o1)" "$(shell_case "$orig_sh" "$c" o2)" "$(shell_case "$ox_sh" "$c" x)"
 done
 
