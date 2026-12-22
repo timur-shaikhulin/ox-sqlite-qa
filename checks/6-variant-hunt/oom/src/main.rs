@@ -15,6 +15,18 @@ const BIGSQL: usize = 80 << 20;
 const HUGE: usize = (1usize << 31) + 16;
 const TRANSIENT: isize = -1;
 
+/// A statement with a comment of `BIGSQL` bytes, in one allocation of its size:
+/// `format!` doubles the string as it grows, and under the ulimit that aborted
+/// the probe itself before the engine was called.
+fn big_sql(head: &str) -> String {
+    let mut s = String::with_capacity(BIGSQL + 64);
+    s.push_str(head);
+    s.push_str(" /* ");
+    s.extend(std::iter::repeat('x').take(BIGSQL));
+    s.push_str(" */");
+    s
+}
+
 fn say(k: &str, v: impl std::fmt::Display) {
     println!("{k}={v}");
     let _ = std::io::stdout().flush();
@@ -192,14 +204,14 @@ unsafe fn orig(case: &str, path: &str) {
         }
         "prepare" => {
             let db = c_open(":memory:");
-            let sql = format!("SELECT 1 /* {} */", "x".repeat(BIGSQL));
+            let sql = big_sql("SELECT 1");
             let mut st = ptr::null_mut();
             say("prepare_rc", sqlite3_prepare_v2(db, sql.as_ptr().cast(), sql.len() as c_int, &mut st, ptr::null_mut()));
             c_err(db);
         }
         "exec" => {
             let db = c_open(":memory:");
-            let sql = format!("CREATE TABLE z(a) /* {} */", "x".repeat(BIGSQL));
+            let sql = big_sql("CREATE TABLE z(a)");
             say("exec_rc", c_exec(db, &sql));
             c_err(db);
         }
@@ -381,14 +393,14 @@ fn ox(case: &str, path: &str) {
         }
         "prepare" => {
             let db = l.sqlite3_open(":memory:").expect("open");
-            let sql = format!("SELECT 1 /* {} */", "x".repeat(BIGSQL));
+            let sql = big_sql("SELECT 1");
             let r = rc(l.sqlite3_prepare_v2(db, Some(sql.as_bytes())));
             say("prepare_rc", r);
             x_err(l, db);
         }
         "exec" => {
             let db = l.sqlite3_open(":memory:").expect("open");
-            let sql = format!("CREATE TABLE z(a) /* {} */", "x".repeat(BIGSQL));
+            let sql = big_sql("CREATE TABLE z(a)");
             let r = x_exec(l, db, &sql);
             say("exec_rc", r);
             x_err(l, db);
