@@ -37,6 +37,24 @@ OX_SQLITE3=/nonexistent "$S/diff_run.sh" "$T/c/ok.sql" >/dev/null 2>&1;      exp
 OX_SQLITE3=$real "$S/cross_check.sh" "$T/c/two.sql" >/dev/null 2>&1;         expect "cross_check: same engines"          0 $?
 OX_SQLITE3=$T/loses_row.sh "$S/cross_check.sh" "$T/c/two.sql" >/dev/null 2>&1; expect "cross_check: lost row is seen"    1 $?
 OX_SQLITE3=$T/wrong_output.sh "$S/run_corpus.sh" "$T/c" "$T/o" >/dev/null 2>&1; expect "run_corpus: reports DIFF"        1 $?
+# slow in its first run only (a busy machine), in every run, and slow at first with a wrong answer later
+mkdir -p "$T/p"; echo "select 1;" >"$T/p/one.sql"
+printf '#!/bin/sh\n[ -e "%s/ran" ] || { : >"%s/ran"; sleep 1; }\nexec %s "$@"\n' "$T" "$T" "$real" >"$T/slow_once.sh"
+printf '#!/bin/sh\nsleep 1\nexec %s "$@"\n' "$real" >"$T/slow.sh"
+# (the second run is wrong, the first is slow, later ones are right and fast)
+cat >"$T/slow_then_wrong.sh" <<EOS
+#!/bin/sh
+if [ ! -e "$T/ran" ]; then : >"$T/ran"; sleep 1
+elif [ ! -e "$T/ran2" ]; then : >"$T/ran2"; echo 2; exit 0; fi
+exec $real "\$@"
+EOS
+printf '#!/bin/sh\nsleep 0.1\nexec %s "$@"\n' "$real" >"$T/orig.sh"
+chmod +x "$T"/*.sh
+corpus_p() { rm -rf "$T/ran" "$T/ran2" "$T/po"; ORIG_SQLITE3=$T/orig.sh OX_SQLITE3=$T/$1 "$S/run_corpus.sh" "$T/p" "$T/po" >"$T/po.txt" 2>&1; }
+corpus_p slow_once.sh;       expect "run_corpus: slow only once is not a difference" 0 $?
+grep -q "^not slow alone" "$T"/po/logs/*.log; expect "run_corpus: slow only once is logged" 0 $?
+corpus_p slow.sh;            expect "run_corpus: slow every time is seen"            1 $?
+corpus_p slow_then_wrong.sh; expect "run_corpus: a difference in the rerun is seen"  1 $?
 OX_SQLITE3=$T/wrong_output.sh "$S/reduce.sh" "$T/c/ok.sql" "$T/red.sql" >/dev/null 2>&1; expect "reduce: runs"           0 $?
 [ "$(cat "$T/red.sql" 2>/dev/null)" = "select printf('%.3f',1.0/3);" ]; expect "reduce: one line is left" 0 $?
 
