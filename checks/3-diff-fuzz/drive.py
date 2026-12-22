@@ -5,7 +5,8 @@
 
 Round after round, until the budget: a source writes cases, every case goes through the
 skill's diff_run.sh (unchanged), differences are clustered by signature, and at the end
-one case of each cluster is shrunk with reduce.sh and matched against known.json.
+one case of each cluster is shrunk with reduce.sh and matched against known.json. For a
+difference that is only slowness, the slow statement is looked for first, by timing prefixes.
 
 Needs ORIG_SQLITE3 and OX_SQLITE3 (ORIG_SQLITE3_SAN is used if present).
 Optional overrides: FUZZ_PLAN, FUZZ_KNOWN, FUZZ_SOURCES_DIR, FUZZ_SOURCES (names, commas),
@@ -54,9 +55,12 @@ STMT_SAMPLE = 25        # cases per round run once more on the original to count
 STMT_SAMPLE_MAX = 1000  # per source
 PERF_ROUND_S = 300      # serial reruns of slow cases, at most this long per round
 PERF_ENOUGH = 5         # confirmed members after which a slow cluster needs no more reruns
+PERF_FIND_S = 120       # looking for the slow statement, per cluster (half of its time at most)
 NO_PERF = "1000000"     # PERF_RATIO while shrinking a functional difference
 FILE_CAP = 256 << 20    # no file (a shell's output, a database) may grow larger: the disk is small
 READ_CAP = 4 << 20      # bytes of a child's output that are read back into memory
+DIFF_BODY_MAX = 38      # diff_run.sh prints 40 lines of a diff, 2 are file names: this many may be cut
+BINARY_OUT = "Binary files orig/out and ox/out differ"
 REPORT_LINES = 1300     # cluster details at the end of the log (run_suite.sh prints the last 1500)
 FLAKY_MAX = 20          # percent of a source's cases; above it the source judges too little
 ERRORED_WARN, ERRORED_MAX = 30, 80   # percent of a source's sampled statements that failed
@@ -272,6 +276,109 @@ def parse_log(log):
     return sections
 
 
+def changed_lines(log):
+    """{kind: the '-' and '+' lines of its diff}, or None if the log may not show all of them."""
+    out = {}
+    for kind, body in parse_log(log).items():
+        if kind == "perf":
+            continue
+        if len(body) >= DIFF_BODY_MAX or any(l.startswith(("...[", "Binary files ")) for l in body):
+            return None
+        out[kind] = [l for l in body if l[:1] in ("-", "+")]
+    return out
+
+
+def run_engine(shell, script, seed, timeout=TIMEOUT):
+    """One engine on one script, in a fresh folder. Returns (stdout, stderr, milliseconds)."""
+    with tempfile.TemporaryDirectory() as d:
+        if seed:
+            shutil.copyfile(seed, os.path.join(d, "test.db"))
+        start = time.time()
+        _, out, err = run_group(["timeout", str(timeout), shell, "-batch", "test.db"],
+                                timeout + 30, cwd=d, stdin_path=script)
+        return out, err, int(1000 * (time.time() - start))
+
+
+def readable(case, seed, log, shells, timeout=TIMEOUT):
+    """The log with a binary difference of stdout written out line by line (diff -a).
+
+    diff_run.sh only says that binary outputs differ. Unchanged if that cannot be done whole."""
+    mark = "\n%s\n" % BINARY_OUT
+    if mark not in log:
+        return log
+    with tempfile.TemporaryDirectory() as d:
+        paths = []
+        for key in ("orig", "ox"):
+            out = run_engine(shells[key], case, seed, timeout)[0]
+            if b"bytes cut]..." in out:
+                return log
+            paths.append(os.path.join(d, key))
+            with open(paths[-1], "wb") as f:
+                f.write(out)
+        rc, diff, _ = run_group(["diff", "-a", "-u", "--label", "orig/out", "--label", "ox/out"] + paths, 60)
+    if rc != 1:
+        return log
+    return log.replace(mark, "\n%s\n" % diff.decode("utf-8", "replace").rstrip("\n"), 1)
+
+
+def slow_statement(case, seed, shells, budget, timeout=TIMEOUT):
+    """Bisection over the case's prefixes, each timed once per engine, for where ox-sqlite loses its time.
+
+    Finds the line at which half of the extra time of the whole case is reached: a statement
+    that alone costs more than half of it is found exactly. Stops when `budget` seconds have
+    passed (one prefix may overrun it). Returns a dict, or None if ox-sqlite was not slower."""
+    with open(case, "rb") as f:
+        lines = f.read().splitlines(True)
+    if not lines:
+        return None
+    deadline = time.time() + budget
+    times = {0: (0, 0)}
+    with tempfile.TemporaryDirectory() as d:
+        part = os.path.join(d, "prefix.sql")
+
+        def extra(n):
+            with open(part, "wb") as f:
+                f.write(b"".join(lines[:n]))
+            times[n] = tuple(run_engine(shells[k], part, seed, timeout)[2] for k in ("orig", "ox"))
+            return times[n][1] - times[n][0]
+
+        whole = extra(len(lines))
+        if whole <= 0:
+            return None
+        lo, hi = 0, len(lines)
+        while hi - lo > 1 and time.time() < deadline:
+            mid = (lo + hi) // 2
+            if extra(mid) >= whole / 2:
+                hi = mid
+            else:
+                lo = mid
+    before, upto = times[lo], times[hi]
+    own = (max(0, upto[0] - before[0]), upto[1] - before[1])
+    return {"line": hi, "lo": lo, "lines": len(lines), "done": hi - lo == 1, "own": own,
+            "single": hi - lo == 1 and own[1] - own[0] >= whole / 2,
+            "before": before, "upto": upto, "whole": times[len(lines)], "sql": lines[:hi]}
+
+
+def describe_slow(s):
+    """slow_statement()'s result in words, with the timings of both engines."""
+    def both(t):
+        return "original %d ms, ox-sqlite %d ms" % t
+
+    text = s["sql"][-1].decode("utf-8", "replace").rstrip("\r\n")
+    text = text if len(text) <= 300 else text[:300] + " ...[%d chars]" % len(text)
+    whole = "whole case: %s" % both(s["whole"])
+    if s["single"]:
+        head = "slow statement, line %d of %d: %s (lines before it: %s; %s)" % (
+            s["line"], s["lines"], both(s["own"]), both(s["before"]), whole)
+    elif s["done"]:
+        head = "no single slow statement: half of the extra time is reached at line %d of %d (up to it: %s; %s)" % (
+            s["line"], s["lines"], both(s["upto"]), whole)
+    else:
+        head = "slow part between lines %d and %d of %d, out of time (up to %d: %s; up to %d: %s; %s)" % (
+            s["lo"] + 1, s["line"], s["lines"], s["lo"], both(s["before"]), s["line"], both(s["upto"]), whole)
+    return head + "\n" + text if s["done"] else head
+
+
 def timed_out(result):
     """The kind of time limit a DIFF ran into: 'ox', 'orig', 'both' or None."""
     rc = parse_log(result.log).get("rc", [])
@@ -463,12 +570,13 @@ def byte_detail(case, seed, shells, timeout=TIMEOUT):
 
 def signature(case, result, shells=None, known=(), source=""):
     """(signature, kinds, diverging line or None) of a DIFF result."""
-    sections = parse_log(result.log)
+    log = readable(case, result.seed, result.log, shells) if shells else result.log
+    sections = parse_log(log)
     functional = [k for k in ("rc", "out", "err", "files") if k in sections]
     kinds = functional or ["perf"]
     case_text = text_of(case)
     lines = case_text.split("\n")
-    tag = match_known(known, kinds, full_case_text(case), result.log)
+    tag = match_known(known, kinds, full_case_text(case), log)
     tag = " ~#%d" % tag if tag else ""
     panic = next((m.group(1) for l in sections.get("err", [])
                   for m in [re.search(r"^\+.*panicked at (.+?:\d+:\d+)", l)] if m), None)
@@ -541,35 +649,89 @@ def load_known(path):
     return entries
 
 
-def match_known(known, kinds, case_text, log):
-    """Issue number of the first known.json entry that matches, else None.
+def accounted(only, log, paired=(), max_changed=None):
+    """True if the log shows the whole difference and every changed line of it is one of `only`.
+
+    only: {kind: [regexes a '-' or '+' line must match in full]}; a kind not named may not differ.
+    paired: kinds with as many lines removed as added. max_changed: changed lines in all."""
+    changes = changed_lines(log)
+    if not changes:
+        return False
+    for kind, lines in changes.items():
+        if not lines or not all(any(re.fullmatch(p, l) for p in only.get(kind, ())) for l in lines):
+            return False
+        if kind in paired and 2 * sum(l.startswith("-") for l in lines) != len(lines):
+            return False
+    return max_changed is None or sum(map(len, changes.values())) <= max_changed
+
+
+def matching(known, kinds, case_text, log):
+    """The first known.json entry that matches, else None.
 
     Every regex of an entry ('pattern' and 'also') must be found in the case followed by
     its diff, 'pattern' at least 'at_least' times; 'kinds', if given, must cover every kind
-    that differs."""
+    that differs; with 'only' (and 'paired', 'max_changed': see accounted()) the diff must
+    hold nothing but the lines of the issue."""
     text = case_text + "\n=====\n" + log
     for e in known:
         if e.get("kinds") and not set(kinds) <= set(e["kinds"]):
             continue
+        if e.get("only") and not accounted(e["only"], log, e.get("paired", ()), e.get("max_changed")):
+            continue
         if all(r.search(text) for r in e["_all"]) and (
                 e["at_least"] < 2 or sum(1 for _ in e["_all"][0].finditer(text)) >= e["at_least"]):
-            return e["issue"]
+            return e
     return None
+
+
+def match_known(known, kinds, case_text, log):
+    """Issue number of the first known.json entry that matches (see matching()), else None."""
+    e = matching(known, kinds, case_text, log)
+    return e["issue"] if e else None
+
+
+def irreducible(entry, sql, log):
+    """True if a case that did not get small is all the same no more than this entry's issue.
+
+    For an issue that needs many statements (the entry's 'irreducible'): the whole difference
+    is of the issue ('only'), and the statement that fails first, as named by the added error
+    line, is one of 'statement' with at least 'before_error' of them before it."""
+    spec = entry.get("irreducible")
+    if not spec or not accounted(spec["only"], log):
+        return False
+    failed = next((int(m.group(1)) for l in changed_lines(log).get("err", [])
+                   for m in [re.search(r"^\+.*near line (\d+):", l)] if m), 0)
+    lines = sql.split("\n")
+    if not 0 < failed <= len(lines) or not re.search(spec["statement"], lines[failed - 1]):
+        return False
+    return sum(1 for l in lines[:failed - 1] if re.search(spec["statement"], l)) >= spec["before_error"]
 
 
 def statement_lines(text):
     return sum(1 for l in text.split("\n") if l.strip() and not l.lstrip().startswith(("--", ".")))
 
 
+def norm_message(text):
+    """An error text of the shell without the numbers and names of its case."""
+    text = re.sub(r"\s*\(\d+\)\s*$", "", text.strip()[:1000])  # (the regexes are slow on a huge one)
+    text = re.sub(r"\b[xX]'[^']*'|'[^']*'|\"[^\"]*\"|`[^`]*`|\[[^\]]*\]", "Q", text)
+    text = re.sub(r"\b(no such [a-z ]+|unknown [a-z ]+|duplicate [a-z ]+|ambiguous column name|constraint failed"
+                  r"|syntax error|with this name|reserved for internal use): .*", r"\1: X", text)
+    text = re.sub(r"\b\w+\(\)", "X()", text)
+    text = re.sub(r"\b(table|index|view|trigger) \S+ (?=already exists|has |may not )", r"\1 X ", text)
+    text = re.sub(r"\b(named|cannot modify) (?!X\b)[^\s:]+", r"\1 X", text)
+    text = re.sub(r"\b\d+(?:st|nd|rd|th)\b", "Nth", text)
+    text = re.sub(r"\b(?=\w*[A-Za-z])(?=\w*[\d_])\w+(?:\.\w+)*|\b[A-Za-z_]\w*\.\w+(?:\.\w+)*", "X", text)
+    text = re.sub(r"-?\b\d+(\.\d+)?([eE][+-]?\d+)?\b", "N", text)
+    return text[:120]
+
+
 def count_errors(case, seed, orig, timeout=TIMEOUT):
-    """(statements, statements that failed) of one case on the original."""
-    with tempfile.TemporaryDirectory() as d:
-        if seed:
-            shutil.copyfile(seed, os.path.join(d, "test.db"))
-        _, _, err = run_group(["timeout", str(timeout), orig, "-batch", "test.db"],
-                              timeout + 30, cwd=d, stdin_path=case)
-    failed = len(re.findall(rb"(?m)^(?:(?:Parse |Runtime )?[Ee]rror(?: near line \d+)?:|Error near line \d+:)", err))
-    return statement_lines(text_of(case)), failed
+    """(statements, statements that failed, Counter of their messages) of one case on the original."""
+    err = run_engine(orig, case, seed, timeout)[1]
+    found = re.findall(rb"(?m)^(?:(?:Parse |Runtime )?[Ee]rror(?: near line \d+)?:|Error near line \d+:)(.*)$", err)
+    messages = collections.Counter(norm_message(m.decode("utf-8", "replace")) for m in found)
+    return statement_lines(text_of(case)), len(found), messages
 
 
 def file_hash(path):
@@ -611,7 +773,8 @@ def self_check(shells, tmp):
 def new_stats():
     return {"cases": 0, "statements": 0, "sampled": 0, "sampled_statements": 0, "sampled_errors": 0,
             "SAME": 0, "DIFF": 0, "FLAKY": 0, "ERROR": 0, "timeouts": 0, "perf_unconfirmed": 0,
-            "perf_unchecked": 0, "not_run": 0, "secs": 0.0, "rounds": 0, "note": ""}
+            "perf_unchecked": 0, "not_run": 0, "secs": 0.0, "rounds": 0, "note": "",
+            "messages": collections.Counter()}
 
 
 class Fuzzer:
@@ -754,6 +917,7 @@ class Fuzzer:
                     st["sampled"] += 1
                     st["sampled_statements"] += item["errors"][0]
                     st["sampled_errors"] += item["errors"][1]
+                    st["messages"] += item["errors"][2]
                 if max(r.orig_ms, r.ox_ms) >= TIMEOUT * 1000 or (r.status == "DIFF" and timed_out(r)):
                     st["timeouts"] += 1
                 if r.status == "DIFF" and "sig" not in item:
@@ -901,6 +1065,11 @@ class Fuzzer:
         ratio = None if perf else NO_PERF
         work = os.path.join(d, "work.sql")
         shutil.copyfile(case, work)
+        reduced = os.path.join(d, "reduced.sql")
+        if perf:  # name the slow statement before any line-by-line work
+            start = time.time()
+            self.slow_first(c, work, seed, min(PERF_FIND_S, budget / 2))
+            budget -= time.time() - start
         lines = text_of(case, 50_000_000).split("\n")
         # First try to drop everything after the statement that differs first.
         if member["line"] and member["line"] < len(lines) - 1:
@@ -918,10 +1087,12 @@ class Fuzzer:
                    TIMEOUT=str(TIMEOUT), MAX_RUNS=str(max_runs))
         if ratio:
             env["PERF_RATIO"] = ratio
-        reduced = os.path.join(d, "reduced.sql")
         cmd = ["bash", REDUCE, work, reduced] + ([seed] if seed else [])
-        rc, out, err = run_group(cmd, budget, env=env)
-        if rc != 0 or not os.path.exists(reduced):
+        rc, out, err = run_group(cmd, budget, env=env) if budget >= 5 else (None, b"", b"")
+        if budget < 5:
+            c["why"] = "not reduced: out of reduction time"
+            os.replace(work, reduced)
+        elif rc != 0 or not os.path.exists(reduced):
             c["why"] = "not reduced: " + ("reduce.sh ran out of time" if rc is None else
                                           clip((out + err).decode("utf-8", "replace"), 3))
             os.replace(work, reduced)
@@ -944,20 +1115,68 @@ class Fuzzer:
         if "files" in c["reduced_kinds"] or "\nBinary files " in c["reduced_log"]:
             c["detail"] = byte_detail(reduced, seed, self.shells)
         with open(os.path.join(d, "diff.log"), "w") as f:
-            f.write(clip(c["reduced_log"], 200, 2000) + "\n" + c.get("detail", ""))
+            f.write(clip(c["reduced_log"], 200, 2000) + "\n" + c.get("detail", "") + "\n" + c.get("slow", ""))
+
+    def slow_first(self, c, work, seed, budget):
+        """Find the slow statement of a slow-only case (c["slow"]) and cut `work` down to it.
+
+        The statement alone if that is as slow by itself, else the case up to it."""
+        deadline = time.time() + budget
+        found = slow_statement(work, seed, self.shells, budget)
+        if not found:
+            c["slow"] = "timed once more, ox-sqlite was not slower"
+            return
+        c["slow"] = describe_slow(found)
+        if not found["done"]:
+            return
+        cut = work[:-4] + "-cut.sql"
+        tries = [(found["sql"][-1:], found["own"][1] / 2)] if found["single"] else []
+        for sql, at_least_ms in tries + [(found["sql"], 0)]:
+            if time.time() > deadline:
+                return
+            with open(cut, "wb") as f:
+                f.write(b"".join(sql))
+            r = run_diff(cut, seed, self.shells)
+            if r.status == "DIFF" and set(parse_log(r.log)) == {"perf"} and r.ox_ms >= at_least_ms:
+                os.replace(cut, work)
+                return
+            os.remove(cut)
+
+    def caused_by(self, case, seed, lines):
+        """True if the case without the lines that match `lines` shows no difference."""
+        with open(case, "rb") as f:
+            kept = [l for l in f.read().split(b"\n") if not re.search(lines.encode(), l)]
+        with tempfile.TemporaryDirectory() as d:
+            part = os.path.join(d, "without.sql")
+            with open(part, "wb") as f:
+                f.write(b"\n".join(kept))
+            return run_diff(part, seed, self.shells, perf_ratio=NO_PERF).status == "SAME"
 
     def label(self, c):
         """'known #N' only if the found case and its reduced form both match issue N."""
         rep = c["rep"]
+        seed = rep["result"].seed
         seed_sql = "".join(text_of(rep["case"][:-4] + e, 200_000) for e in (".base.sql", ".patch"))
-        before = match_known(self.known, rep["kinds"], full_case_text(rep["case"]), rep["result"].log)
+        found = matching(self.known, rep["kinds"], full_case_text(rep["case"]),
+                         readable(rep["case"], seed, rep["result"].log, self.shells))
+        before = found["issue"] if found else None
         if not c["reduced"]:
             return ("looks like #%d, not reduced" % before) if before else "unreduced"
-        after = match_known(self.known, c["reduced_kinds"], seed_sql + text_of(c["reduced"]), c["reduced_log"])
+        log = readable(c["reduced"], seed, c["reduced_log"], self.shells)
+        left = matching(self.known, c["reduced_kinds"], seed_sql + text_of(c["reduced"]), log)
+        after = left["issue"] if left else None
         small = statement_lines(text_of(c["reduced"])) <= 15
         if before and after == before and c["reduced_sig"]:
+            # an entry with 'without': the lines of the issue must be all that makes a difference
+            for which, entry, case in (("found", found, rep["case"]), ("reduced", left, c["reduced"])):
+                if entry.get("without") and not self.caused_by(case, seed, entry["without"]):
+                    c["why"] = (c["why"] + " " if c["why"] else "") + \
+                        "the %s case differs also without the lines of #%d: not labelled" % (which, after)
+                    return "NEW"
             # half reduced, the lines of another cause may still be there
-            return "known #%d" % after if c["converged"] or small else "looks like #%d, half reduced" % after
+            if c["converged"] or small or irreducible(left, text_of(c["reduced"]), log):
+                return "known #%d" % after
+            return "looks like #%d, half reduced" % after
         if (before or after) and c["reduced_sig"]:
             c["why"] = (c["why"] + " " if c["why"] else "") + "matched #%s only %s reduction: not labelled" % (
                 before or after, "before" if before else "after")
@@ -1066,6 +1285,20 @@ class Fuzzer:
                 out.append("| c%03d | %s | %s | %d | %s | %s |" % (
                     c["id"], c["label"], sources_of(c), c["count"], size_of(c),
                     c["signature"].replace("|", "\\|")))
+            slow = [c for c in clusters if c.get("slow")]
+            if slow:
+                out += ["", "### Slow statements", "", "```"]
+                out += ["c%03d %s" % (c["id"], c["slow"].replace("\n", "\n     ").replace("```", "` ` `")) for c in slow]
+                out.append("```")
+        if any(st["messages"] for st in self.stats.values()):
+            out += ["", "### Most frequent errors of the original (sampled cases)", "",
+                    "Numbers and names replaced (N, X, Q).", "", "```"]
+            for name, st in self.stats.items():
+                if st["messages"]:
+                    out.append("%s:" % name)
+                    top = sorted(st["messages"].items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+                    out += ["%7d  %s" % (n, m.replace("```", "` ` `")) for m, n in top]
+            out.append("```")
         with open(os.path.join(self.results, "summary.md"), "w") as f:
             f.write("\n".join(out) + "\n")
 
@@ -1131,7 +1364,8 @@ class Fuzzer:
         """A variant of a shape that has its own full block."""
         sql = [l for l in text_of(c["reduced"], 100_000).split("\n") if l.strip()]
         line = sql[-1] if sql else ""
-        return "\n".join(["", self.head(c), clip(line, 1, 300)])
+        slow = [clip(c["slow"], 2, 300)] if c.get("slow") else []
+        return "\n".join(["", self.head(c)] + slow + [clip(line, 1, 300)])
 
     def block(self, c, per):
         rep = c["rep"]
@@ -1139,6 +1373,8 @@ class Fuzzer:
                  "from: %s, case %s; %s" % (rep["origin"], rep["name"], self.san_check(c))]
         if c["why"]:
             block.append("note: " + c["why"].replace("\n", " ")[:250])
+        if c.get("slow"):
+            block += clip(c["slow"], 2, 300).split("\n")
         room = per - len(block) - 2
         for name, title, share in (("base.sql", "seed SQL", 6), ("patch", "seed patch", 4)):
             path = os.path.join(c["dir"], name)

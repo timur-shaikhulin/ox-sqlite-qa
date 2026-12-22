@@ -9,7 +9,7 @@
     {"name": "weak", "cases": 1000, "share": 0.25},
     {"name": "core", "cases": 1000, "share": 0.25},
     {"name": "mutate", "cases": 1000, "share": 0.2,
-     "fail_on": "\\b0 (scenarios|test files|fuzzdata entries)\\b|fuzzdata\\S* not read"},
+     "fail_on": "\\b0 (scenarios|test files|fuzzdata entries)\\b|fuzzdata\\S* not read|seed skipped"},
     {"name": "damaged", "cases": 500, "share": 0.15},
     {"name": "sqlancer", "cases": 200, "share": 0.15}
   ]

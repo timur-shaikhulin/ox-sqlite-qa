@@ -7,7 +7,9 @@ Seeds: regressions/ and corpus/ of QA_ROOT, the braced SQL of SQLITE_SRC/test/*.
 and the xsql table of SQLITE_SRC/test/fuzzdata*.db (read with ORIG_SQLITE3).
 Each case is one or two seeds with a few small changes, one statement per line.
 The same seed and the same seed files give the same bytes. SQL is handled as
-latin-1, so the bytes of the seeds are kept.
+latin-1, so the bytes of the seeds are kept: every byte above 127 is opaque, and
+case and white space mean ASCII only (never str.upper() or a bare str.strip()).
+A seed that breaks the generator is reported and another one is taken.
 """
 
 import argparse
@@ -15,11 +17,16 @@ import glob
 import os
 import random
 import re
+import string
 import subprocess
 import sys
+import traceback
 
 NOW = "'2001-02-03 04:05:06.789'"
 RECURSION_CAP = 100000
+SPACE = " \t\n\f\r\v"      # \x85 and \xa0 are parts of UTF-8 characters, not space
+UPPER = str.maketrans(string.ascii_lowercase, string.ascii_uppercase)
+LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 # ---------------------------------------------------------------- tokens
 
@@ -87,11 +94,11 @@ def split_sql(text, curated=False, dots=False):
     out, toks, state, ok = [], [], 1, True
     pos, size = 0, len(text)
     while pos < size:
-        if not toks and text[pos] == "." and text[text.rfind("\n", 0, pos) + 1:pos].strip() == "":
+        if not toks and text[pos] == "." and text[text.rfind("\n", 0, pos) + 1:pos].strip(SPACE) == "":
             end = text.find("\n", pos)
             end = size if end < 0 else end
             if dots:
-                line = text[pos:end].rstrip()
+                line = text[pos:end].rstrip(SPACE)
                 out.append(Stmt([("dot", line)], curated))
             pos = end + 1
             continue
@@ -673,7 +680,9 @@ def m_literal(case, rng):
         elif k == "str":
             r = rng.random()
             if r < 0.1:
-                new = t.upper() if t != t.upper() else t.lower()
+                new = t.translate(UPPER)
+                if new == t:
+                    new = t.translate(LOWER)
             elif r < 0.2 and i not in in_size and s.first() in ("select", "insert", "update", "with"):
                 new = "printf('%%.*c',%s,'x')" % rng.choice(("100", "480", "1000", "4061", "4062", "8200", "70000"))
             elif r < 0.3:
@@ -859,16 +868,16 @@ def m_orderdir(case, rng):
         nulls = " NULLS " + words[-1]
         words = words[:-2]
     direction = words[-1] if words and words[-1] in ("asc", "desc") else ""
-    expr = "".join(t for _, t in toks).rstrip()
+    expr = "".join(t for _, t in toks).rstrip(SPACE)
     if nulls:
-        expr = re.sub(r"(?i)\s*\bnulls\s+(first|last)$", "", expr)
+        expr = re.sub(r"(?ai)\s*\bnulls\s+(first|last)$", "", expr)
     if direction:
-        expr = re.sub(r"(?i)\s*\b(asc|desc)$", "", expr)
+        expr = re.sub(r"(?ai)\s*\b(asc|desc)$", "", expr)
     if rng.random() < 0.7:
         direction = "asc" if direction == "desc" else "desc"
     else:
         nulls = rng.choice((" NULLS FIRST", " NULLS LAST"))
-    new = expr + (" " + direction.upper() if direction else "") + nulls.upper()
+    new = expr + (" " + direction.upper() if direction else "") + nulls.translate(UPPER)
     s.toks[a:b] = [("new", new)]
     return change(s, {})
 
@@ -1218,6 +1227,11 @@ def make_case(pools, rng):
     return header.replace("\n", " "), lines
 
 
+def case_bytes(header, lines):
+    """The file of a case: the header holds file names (UTF-8), the lines seed bytes."""
+    return header.encode("utf-8") + "\n".join([""] + lines + [""]).encode("latin-1")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--seed", type=int, required=True)
@@ -1230,18 +1244,32 @@ def main():
     if not pools.kinds():
         sys.exit("mutate: no seeds found (check QA_ROOT, SQLITE_SRC, ORIG_SQLITE3)")
     os.makedirs(args.out, exist_ok=True)
+    written = broken = 0
     for n in range(args.count):
         rng = random.Random("mutate:%d:%d" % (args.seed, n))
+        data = None
         for _ in range(50):
-            made = make_case(pools, rng)
-            if made:
+            try:
+                made = make_case(pools, rng)
+                data = made and case_bytes(*made)
+            except Exception as e:      # one odd seed must not cost the batch
+                broken += 1
+                if broken <= 5:
+                    at = traceback.extract_tb(e.__traceback__)[-1]
+                    print("mutate: case %d: seed skipped after %s in %s, line %d: %s"
+                          % (n, type(e).__name__, at.name, at.lineno, ascii(str(e))[:200]), file=sys.stderr)
+            if data:
                 break
-        else:
-            sys.exit("mutate: the seeds give no statements")
-        header, lines = made
-        path = os.path.join(args.out, "mutate-%d-%05d.sql" % (args.seed, n))
-        with open(path, "wb") as f:
-            f.write("\n".join([header.encode("utf-8").decode("latin-1")] + lines + [""]).encode("latin-1"))
+        if data:
+            path = os.path.join(args.out, "mutate-%d-%05d.sql" % (args.seed, n))
+            with open(path, "wb") as f:
+                f.write(data)
+            written += 1
+    if not written and args.count:
+        sys.exit("mutate: the seeds give no statements")
+    # More than a few is a fault of this generator, not of one input.
+    if broken > max(5, args.count // 50):
+        sys.exit("mutate: %d seeds broke the generator" % broken)
 
 
 if __name__ == "__main__":

@@ -12,11 +12,20 @@ SQLancer's verdicts are not used.
 Needs Java 11 or later on PATH and access to repo1.maven.org. SQLANCER_CACHE, if
 set, is a folder where the downloaded jars are kept between calls.
 
+The oracles other than FUZZER do not say which of their SELECTs worked, and many
+of their random expressions fail (SQLancer expects that). Failing SELECTs stay in
+the case: errors are compared too, and one engine may accept what the other
+rejects. Each case written is run once on the original shell (ORIG_SQLITE3;
+without it, this step is left out), to correct the ORDER BY term counts and to
+count on stderr what failed.
+
 What is changed between SQLancer's log and a case:
   * a newline inside a string literal is written as ('..'||char(10)||'..'), so
-    that a statement fits on one line;
+    that a statement fits on one line, and a NUL byte likewise as char(0): the
+    shell would take no statement after it;
   * statements whose result depends on the time or on chance are dropped;
   * every SELECT gets its result columns appended to ORDER BY (before LIMIT);
+    where the original says they were counted too high, its number is used;
   * SQLancer picks the index name of its sqlite_stat1 rows with ORDER BY
     RANDOM(); the name is replaced by one that depends only on the seed;
   * statements that already failed during generation are thinned out so that
@@ -29,6 +38,8 @@ What is changed between SQLancer's log and a case:
 """
 
 import argparse
+import collections
+import concurrent.futures
 import hashlib
 import os
 import re
@@ -84,6 +95,7 @@ RETRIES = 3               # SQLancer retries a failing statement kind this often
 MIN_STATEMENTS = 8
 MAX_LOG_BYTES = 1000000
 MAX_FAILED = 0.18
+PROBE_TIMEOUT = 30        # seconds for the original to run one case
 # No collection, so no finalizer closes a JDBC statement at a moment that varies
 # from run to run (SQLancer leaves statements open, and that changes what fails).
 NO_GC = ["-XX:+UnlockExperimentalVMOptions", "-XX:+UseEpsilonGC", "-Xms256m", "-Xmx3g"]
@@ -190,17 +202,17 @@ def split_statements(text):
 
 
 def render_token(kind, value):
-    if "\n" not in value and "\r" not in value:
+    if "\n" not in value and "\r" not in value and "\0" not in value:
         return value
     if kind == "str":
         parts = []
-        for part in re.split("([\r\n])", value[1:-1]):
-            if part in ("\n", "\r"):
+        for part in re.split("([\r\n\0])", value[1:-1]):
+            if part in ("\n", "\r", "\0"):
                 parts.append("char(%d)" % ord(part))
             elif part:
                 parts.append("'%s'" % part)
         return "(%s)" % "||".join(parts)
-    return value.replace("\r", " ").replace("\n", " ")
+    return value.replace("\r", " ").replace("\n", " ").replace("\0", " ")
 
 
 def render(tokens):
@@ -338,12 +350,18 @@ class Schema:
         self.columns[name] = count
 
 
+def order_clause(count, ordered):
+    terms = ", ".join("%d COLLATE BINARY" % (i + 1) for i in range(count))
+    return (", " if ordered else " ORDER BY ") + terms
+
+
 def order_by(tokens, schema):
-    """Append the result columns of a SELECT to its ORDER BY."""
+    """Append the result columns of a SELECT to its ORDER BY. Returns the tokens
+    and the text appended, or None."""
     sig = significant(tokens)
     v = [s[2] for s in sig]
     if v[:1] != ["select"]:
-        return tokens
+        return tokens, None
     top = [n for n in range(len(sig)) if sig[n][3] == 0]
     start = 2 if v[1:2] in (["distinct"], ["all"]) else 1
     source = next((n for n in top if v[n] == "from" and v[n - 1] != "distinct"), None)
@@ -375,13 +393,12 @@ def order_by(tokens, schema):
     ordered = any(v[n] == "order" for n in top if n > compound)
     limit = next((n for n in top if n > compound and v[n] == "limit"), None)
     at = sig[limit][0] if limit is not None else sig[-1][0]
-    terms = ", ".join("%d COLLATE BINARY" % (i + 1) for i in range(count))
-    clause = (", " if ordered else " ORDER BY ") + terms
+    clause = order_clause(count, ordered)
     head = tokens[:at]
     while head and head[-1][0] == "ws":
         head = head[:-1]
     space = [("ws", " ")] if limit is not None else []
-    return head + [("word", clause)] + space + tokens[at:]
+    return head + [("word", clause)] + space + tokens[at:], clause
 
 
 def fix_stat_index(tokens, schema, key):
@@ -438,7 +455,8 @@ def read_text(path):
 
 def build_case(log, succeeded, cursor, oracle, seed, stats):
     """succeeded is SQLancer's stdout: every statement that worked, in the order
-    of the logs. Returns (case or None, new position in it)."""
+    of the logs. Returns (case or None, new position in it). A case is its lines
+    and, for each line with an appended ORDER BY, (the line without, the text)."""
     statements, ok = [], []
     for tokens, raw in split_statements(log):
         cursor = SEPARATOR.match(succeeded, cursor).end()
@@ -468,13 +486,16 @@ def build_case(log, succeeded, cursor, oracle, seed, stats):
         for n in failed:
             keep[n] = n in chosen
 
-    schema, kept = Schema(), []
+    schema, kept, appended = Schema(), [], {}
     for n, tokens in enumerate(statements):
         if not keep[n]:
             continue
+        stats["nul"] += any("\0" in value for _, value in tokens)
         tokens = fix_stat_index(tokens, schema, "%d:%d" % (seed, n))
-        tokens = order_by(tokens, schema)
-        kept.append(tokens)
+        ordered, clause = order_by(tokens, schema)
+        if clause:
+            appended[render(ordered)] = (render(tokens), clause)
+        kept.append(ordered)
         if ok[n]:
             schema.learn(sigs[n])
     if len(kept) < MIN_STATEMENTS:
@@ -482,7 +503,134 @@ def build_case(log, succeeded, cursor, oracle, seed, stats):
     lines = [render(tokens) for tokens in steady(kept)]
     stats["statements"] += len(lines)
     stats["failed"] += sum(1 for n in range(len(statements)) if keep[n] and not ok[n])
-    return lines, cursor
+    return (lines, appended), cursor
+
+
+# --- what fails on the original ----------------------------------------------
+
+ERROR_LINE = re.compile(r"^(?:Parse |Runtime )?[Ee]rror near line (\d+): ([^\n]*)", re.M)
+TERM_RANGE = re.compile(r"ORDER BY term out of range - should be between 1 and (\d+)")
+
+
+def run_original(orig, work, statements):
+    """{index: message} of the statements that fail, or None if the shell was
+    killed or ran too long."""
+    folder = tempfile.mkdtemp(dir=work)
+    script = "".join(s + "\n" for s in statements).encode("utf-8", "surrogateescape")
+    try:
+        done = subprocess.run([orig, "-batch", "test.db"], input=script, cwd=folder,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=PROBE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as e:
+        raise SourceError("cannot run the original shell: %s" % e)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if done.returncode not in (0, 1):
+        return None
+    errors = {}
+    for m in ERROR_LINE.finditer(done.stderr.decode("utf-8", "replace")):
+        errors.setdefault(int(m.group(1)) - 1, re.sub(r" \(\d+\)\r?$", "", m.group(2)))
+    return errors
+
+
+def probe(orig, work, lines, appended):
+    """(errors of the lines, errors of them without the appended ORDER BY), both
+    by line index, or None. The SELECT without it runs right after the one with."""
+    script, where = [], []
+    for i, line in enumerate(lines):
+        script.append(line)
+        where.append((i, False))
+        if line in appended:
+            script.append(appended[line][0])
+            where.append((i, True))
+    found = run_original(orig, work, script)
+    if found is None:
+        return None
+    errors, plain = {}, {}
+    for n, message in found.items():
+        if 0 <= n < len(where):
+            i, without = where[n]
+            (plain if without else errors)[i] = message
+    return errors, plain
+
+
+def error_kind(message):
+    """A message without the names and numbers of one statement."""
+    message = re.sub(r"'[^']*'|\"[^\"]*\"", "X", message)
+    message = re.sub(r"\d+(st|nd|rd|th)?", "N", message)
+    head = message.split(": ")[0]
+    return (head if " " in head else message)[:60]
+
+
+def settle(case, orig, work, key):
+    """Correct the ORDER BY counts of a case and count what fails. Returns (lines,
+    counts); counts is None if the case could not be run and stays as it is."""
+    lines, appended = list(case[0]), dict(case[1])
+    outcome = probe(orig, work, lines, appended)
+    if outcome is None:
+        return lines, None
+    errors, plain = outcome
+    recounted = 0
+    for i, message in errors.items():
+        m = TERM_RANGE.search(message)
+        if m and lines[i] in appended and plain.get(i) != message:
+            without, clause = appended[lines[i]]
+            new = order_clause(int(m.group(1)), not clause.startswith(" ORDER BY "))
+            at = lines[i].rfind(clause)
+            lines[i] = lines[i][:at] + new + lines[i][at + len(clause):]
+            appended[lines[i]] = (without, new)
+            recounted += 1
+    if recounted:
+        outcome = probe(orig, work, lines, appended)
+        if outcome is None:
+            return case[0], None
+        errors, plain = outcome
+
+    selects = {i for i in errors if lines[i][:6].lower() == "select"}
+    counts = collections.Counter(run=len(lines), recounted=recounted)
+    for i, message in errors.items():
+        kind = error_kind(message)
+        counts["failed"] += 1
+        counts["select" if i in selects else "other", kind] += 1
+        if lines[i] in appended and i not in plain:
+            counts["ours"] += 1
+            counts["ours", kind] += 1
+    return lines, counts
+
+
+def settle_all(cases, work, seed):
+    """The lines of each case, and what to say about what failed."""
+    orig = os.environ.get("ORIG_SQLITE3")
+    if not orig:
+        return [lines for lines, _ in cases], ["ORIG_SQLITE3 is not set: the ORDER BY counts were not checked"]
+    orig = os.path.abspath(shutil.which(orig) or orig)
+    with concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        done = list(pool.map(lambda n: settle(cases[n], orig, work, "%d:%d" % (seed, n)), range(len(cases))))
+    total = collections.Counter()
+    for _, counts in done:
+        total.update(counts if counts is not None else {"not run": 1})
+    said = ["cases written, on the original: %d statements, %d failed (%.1f%%), %d of them SELECTs; "
+            "ORDER BY recounted in %d, %d fail only with it; %d cases not run, left whole"
+            % (total["run"], total["failed"], 100.0 * total["failed"] / max(1, total["run"]), sum(n for k, n in total.items() if isinstance(k, tuple) and k[0] == "select"),
+               total["recounted"], total["ours"], total["not run"])]
+    # drive.py shows 8 lines of at most 300 characters: the summary and these
+    for group, title, most in (("ours", "fail only with the appended ORDER BY", 1),
+                               ("other", "errors of other statements", 2),
+                               ("select", "errors of SELECTs", 3)):
+        found = sorted(((n, k[1]) for k, n in total.items() if isinstance(k, tuple) and k[0] == group),
+                       key=lambda item: (-item[0], item[1]))
+        rows = []
+        for n, kind in found:
+            item = "%d %s" % (n, kind)
+            if rows and len(rows[-1]) + len(item) + 2 <= 290:
+                rows[-1] += "; " + item
+            elif len(rows) < most:
+                rows.append("%s: %s" % (title, item))
+            else:
+                break
+        said += rows
+    return [lines for lines, _ in done], said
 
 
 # --- running SQLancer -------------------------------------------------------
@@ -576,7 +724,11 @@ def run_batch(jars, work, oracle, start, stats):
                 stats["oversized"] += 1
             elif case:
                 database = os.path.join(folder, "databases", "database%d.db" % i)
-                cases[first + i] = [line.replace(database, "test.db").replace(folder, ".") for line in case]
+                def local(text):
+                    return text.replace(database, "test.db").replace(folder, ".")
+                lines, appended = case
+                cases[first + i] = ([local(line) for line in lines],
+                                    {local(k): (local(a), local(b)) for k, (a, b) in appended.items()})
         shutil.rmtree(folder)
         first = first + last + 1 if timed_out else DATABASES
     return cases
@@ -607,13 +759,14 @@ def main():
         parser.error("need --seed >= 0 and 0 <= --count <= %d" % (SEED_STRIDE // 4))
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
-    stats = dict.fromkeys(("statements", "failed", "dropped", "timeouts", "oversized", "gc_fallbacks"), 0)
+    stats = dict.fromkeys(("statements", "failed", "dropped", "nul", "timeouts", "oversized", "gc_fallbacks"), 0)
     work = tempfile.mkdtemp(prefix=".sqlancer-work-", dir=out)
     try:
         jars = fetch_jars(os.environ.get("SQLANCER_CACHE") or os.path.join(work, "jars"))
         jars = [os.path.abspath(j) for j in jars]
         cases = generate(jars, work, args.seed, args.count, stats) if args.count else []
-        for n, lines in enumerate(cases):
+        written, said = settle_all(cases, work, args.seed)
+        for n, lines in enumerate(written):
             path = os.path.join(out, "sqlancer-%d-%05d.sql" % (args.seed, n))
             with open(path, "wb") as f:
                 f.write("".join(line + "\n" for line in lines).encode("utf-8", "surrogateescape"))
@@ -624,9 +777,12 @@ def main():
         shutil.rmtree(work, ignore_errors=True)
     print("sqlancer source: %d cases; over all databases generated: %d statements, "
           "%.1f%% had failed during generation, %d nondeterministic dropped, "
-          "%d JVM timeouts, %d oversized logs, %d batches rerun with a collector"
+          "%d with a NUL byte, %d JVM timeouts, %d oversized logs, %d batches rerun with a collector"
           % (len(cases), stats["statements"], 100.0 * stats["failed"] / max(1, stats["statements"]),
-             stats["dropped"], stats["timeouts"], stats["oversized"], stats["gc_fallbacks"]), file=sys.stderr)
+             stats["dropped"], stats["nul"], stats["timeouts"], stats["oversized"], stats["gc_fallbacks"]),
+          file=sys.stderr)
+    for line in said:
+        print(line, file=sys.stderr)
     return 0
 
 

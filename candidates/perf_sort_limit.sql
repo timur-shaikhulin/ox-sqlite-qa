@@ -1,0 +1,1 @@
+WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i < 4000), t(i, x) AS (SELECT i, printf('%.*c', 40000, 'a') || i FROM c) SELECT count(*), sum(i) FROM (SELECT i, x FROM t ORDER BY x DESC LIMIT 60);

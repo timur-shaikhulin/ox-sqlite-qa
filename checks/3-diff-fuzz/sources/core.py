@@ -2371,6 +2371,9 @@ class Gen:
         if focus is not None and focus.__name__ not in ("reopen", "drop"):
             actions = [(f, w + (15 if f == focus else 0)) for f, w in actions]
         for _ in range(self.r.randint(15, 45)):
+            # .open and DETACH take temp and aux tables away, possibly the last ones.
+            if not self.live_tables():
+                self.create_table_later()
             self.weighted(actions)()
             if len(self.out) > 220:
                 break
