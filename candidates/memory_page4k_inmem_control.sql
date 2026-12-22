@@ -1,0 +1,17 @@
+ATTACH ':memory:' AS m;
+PRAGMA m.page_size=4096;
+CREATE TABLE m.t(id INTEGER PRIMARY KEY, x BLOB);
+INSERT INTO m.t VALUES(1, zeroblob(100000000));
+INSERT INTO m.t VALUES(2, zeroblob(100000000));
+INSERT INTO m.t VALUES(3, zeroblob(100000000));
+INSERT INTO m.t VALUES(4, zeroblob(100000000));
+INSERT INTO m.t VALUES(5, zeroblob(100000000));
+INSERT INTO m.t VALUES(6, zeroblob(100000000));
+INSERT INTO m.t VALUES(7, zeroblob(100000000));
+INSERT INTO m.t VALUES(8, zeroblob(100000000));
+INSERT INTO m.t VALUES(9, zeroblob(100000000));
+INSERT INTO m.t VALUES(10, zeroblob(100000000));
+INSERT INTO m.t VALUES(11, zeroblob(100000000));
+INSERT INTO m.t VALUES(12, zeroblob(100000000));
+PRAGMA m.page_size;
+SELECT count(*), sum(length(x)) FROM m.t;
