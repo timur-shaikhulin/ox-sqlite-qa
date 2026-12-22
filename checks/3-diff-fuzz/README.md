@@ -38,4 +38,12 @@ In the results: `summary.md` (failures first, then counts per source and the clu
 * Statements may fail (error texts are compared too), but a source whose statements mostly
   fail tests little: aim for under 20% errors.
 
+## Limits of a run
+
+Each shell run gets 20 s, and no file it writes may grow over 256 MiB (the disk is small and
+cases run in parallel). An engine that reaches the file limit is killed with exit code 153.
+A slow case, and one where only one engine hit a limit, is run again alone with a 2 GiB file
+limit before it counts, because the time until a kill is not a speed. When both engines are
+killed at the same point the case is compared up to there only.
+
 **Bug hunter:** OxHunter

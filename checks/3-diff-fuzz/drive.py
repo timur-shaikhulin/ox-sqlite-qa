@@ -24,6 +24,7 @@ match_known() are usable by other scripts.
 import argparse
 import collections
 import concurrent.futures
+import contextlib
 import glob
 import hashlib
 import json
@@ -58,6 +59,7 @@ PERF_ENOUGH = 5         # confirmed members after which a slow cluster needs no 
 PERF_FIND_S = 120       # looking for the slow statement, per cluster (half of its time at most)
 NO_PERF = "1000000"     # PERF_RATIO while shrinking a functional difference
 FILE_CAP = 256 << 20    # no file (a shell's output, a database) may grow larger: the disk is small
+ROOMY_CAP = 2 << 30     # the same limit while one case runs alone (reruns and reduction of slow cases)
 READ_CAP = 4 << 20      # bytes of a child's output that are read back into memory
 DIFF_BODY_MAX = 38      # diff_run.sh prints 40 lines of a diff, 2 are file names: this many may be cut
 BINARY_OUT = "Binary files orig/out and ox/out differ"
@@ -379,6 +381,27 @@ def describe_slow(s):
     return head + "\n" + text if s["done"] else head
 
 
+@contextlib.contextmanager
+def roomy():
+    """ROOMY_CAP instead of FILE_CAP for the children started inside. Only while nothing runs in parallel.
+
+    An engine that reaches the limit is killed (SIGXFSZ, exit code 153). When that happens to
+    both, the times to the kill say nothing about their speed, and nothing in the log shows it."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    cap = ROOMY_CAP if hard == resource.RLIM_INFINITY else min(hard, ROOMY_CAP)
+    if soft != resource.RLIM_INFINITY and soft < cap:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (cap, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+
+def hit_file_cap(result):
+    """One engine only was killed by the file limit (diff_run.sh shows exit codes that differ)."""
+    return any(l in ("+153", "-153") for l in parse_log(result.log).get("rc", []))
+
+
 def timed_out(result):
     """The kind of time limit a DIFF ran into: 'ox', 'orig', 'both' or None."""
     rc = parse_log(result.log).get("rc", [])
@@ -390,19 +413,20 @@ def timed_out(result):
 
 
 def load_sensitive(result):
-    """A difference that parallel load alone can cause: only slowness, or a time limit."""
+    """A difference that the parallel run alone can cause: only slowness, a time or a file limit."""
     if result.status != "DIFF":
         return False
-    return set(parse_log(result.log)) == {"perf"} or timed_out(result) is not None
+    return set(parse_log(result.log)) == {"perf"} or timed_out(result) is not None or hit_file_cap(result)
 
 
 def confirm(case, result, shells, timeout=TIMEOUT):
-    """Two serial reruns of a load-sensitive difference.
+    """Two serial reruns of a load-sensitive difference, with the larger file limit.
 
     Returns (status, result): DIFF only if both reruns differ, SAME if one does not."""
     last = result
     for _ in range(2):
-        last = run_diff(case, result.seed, shells, timeout)
+        with roomy():
+            last = run_diff(case, result.seed, shells, timeout)
         if last.status != "DIFF":
             return last.status, last
     return "DIFF", last
@@ -1221,7 +1245,8 @@ class Fuzzer:
         todo, beyond = order[:MAX_CLUSTERS], order[MAX_CLUSTERS:]
         for cid, c in enumerate(order, 1):
             c["id"] = cid
-        calm = [c for c in todo if not any(m["kinds"] == ["perf"] or timed_out(m["result"]) for m in c["members"])]
+        alone = lambda m: m["kinds"] == ["perf"] or timed_out(m["result"]) or hit_file_cap(m["result"])
+        calm = [c for c in todo if not any(alone(m) for m in c["members"])]
         serial = [c for c in todo if c not in calm]
         if todo:
             print("reducing %d clusters (%d beyond the cap of %d)" % (len(todo), len(beyond), MAX_CLUSTERS))
@@ -1232,7 +1257,8 @@ class Fuzzer:
             list(pool.map(lambda c: self.reduce_safely(c, calm_deadline, per_cluster, self.jobs), calm))
         self.pending = len(serial)
         for c in serial:
-            self.reduce_safely(c, deadline, per_cluster, 1)
+            with roomy():
+                self.reduce_safely(c, deadline, per_cluster, 1)
         for c in todo:
             c["label"] = self.label(c)
         for c in beyond:
