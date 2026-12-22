@@ -46,4 +46,14 @@ A slow case, and one where only one engine hit a limit, is run again alone with 
 limit before it counts, because the time until a kill is not a speed. When both engines are
 killed at the same point the case is compared up to there only.
 
+## Reading the result
+
+* A source leaves out what names the build and not the behaviour: `sqlite_compileoption_get()`
+  returns the C compiler, and the two shells are built with different ones.
+* `known.json` only labels. A labelled difference is still compared, counted and listed.
+  Add an entry with each new issue, because `mutate` starts from its regression scenario.
+* Planted bugs the sources do not catch: 2010 (WAL rollback after a cache spill) and 4007 (a cut
+  `sqlite3_snprintf`). The scenarios of `corpus/mutants/` catch both in every CI run.
+* The next run should use another `seed` in `plan.json`; the same seed gives the same cases.
+
 **Bug hunter:** OxHunter
