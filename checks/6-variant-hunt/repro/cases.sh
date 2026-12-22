@@ -4,6 +4,8 @@
 # that it is never taken for a confirmed bug.
 set -u
 part=$1 re=$2
+# the "File issue" workflow gives the source repository to its build step only
+export OX_SQLITE_REPO=${OX_SQLITE_REPO:-timur-shaikhulin/ox-sqlite}
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 if ! (cd "$here/$part" && RESULTS_DIR="$work" timeout -k 10 1800 bash ./part.sh) >"$work/part.log" 2>&1 || [ ! -f "$work/$part.tsv" ]; then
