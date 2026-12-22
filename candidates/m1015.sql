@@ -1,0 +1,20 @@
+-- mutant 1015: ROLLBACK TO an outer savepoint must keep the oldest page image, not a later sub-journal copy
+CREATE TABLE t(x TEXT);
+INSERT INTO t VALUES('orig');
+BEGIN;
+SAVEPOINT a;
+UPDATE t SET x='A';
+SAVEPOINT b;
+UPDATE t SET x='B';
+ROLLBACK TO a;
+SELECT x FROM t;
+UPDATE t SET x='T';
+SAVEPOINT c;
+UPDATE t SET x='C';
+SAVEPOINT d;
+UPDATE t SET x='D';
+ROLLBACK TO c;
+SELECT x FROM t;
+COMMIT;
+SELECT x FROM t;
+PRAGMA integrity_check;

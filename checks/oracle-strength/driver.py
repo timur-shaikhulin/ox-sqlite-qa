@@ -7,6 +7,15 @@ harness binary is built once (a `cargo` wrapper records and replays it) and run 
 per mutant with QA_MUTANT=ID. A mutant is caught by an oracle when that oracle reports
 something it did not report in either of two runs with no mutant active, the mutated
 line was executed in that run, and a second run of the mutant reports something new too.
+
+stage.json: "mutants" ("all" or ids), "tiers" (the existing oracles, in order; they never
+see the scenarios this check added), "only" ({tier: ids} to limit a tier), "kill" (true:
+also try the new scenarios in candidates/, corpus/mutants/ and checks/wal-recovery/ on
+every mutant, whatever the oracles did), "deadline_s".
+
+The runs without a mutant record every mutated line they execute. An oracle whose clean
+runs never execute a mutant's line is not repeated for it: the mutant could not change
+anything there. For the TCL suite this is known per test file, and only those files run.
 """
 import ast
 import hashlib
@@ -40,6 +49,14 @@ def log(msg):
 for name in ("ci", ".agents", "checks", "corpus", "regressions"):
     shutil.copytree(root / name, H / name, symlinks=True)
 (H / "candidates").mkdir()
+# the scenarios written for this check are kept apart, so that the existing oracles do not see them
+NEW, CRASH = base / "new-scenarios", root / "checks/wal-recovery"
+NEW.mkdir()
+for d in ("candidates", "corpus/mutants"):
+    for f in sorted((root / d).glob("*.sql")) + sorted((root / d).glob("*.db")):
+        shutil.copy(f, NEW / f.name)
+for f in (H / "corpus/mutants").glob("*.sql"):
+    f.unlink()
 (H / "build").mkdir()
 shutil.copytree(root / "build/orig", H / "build/orig", symlinks=True)
 PRISTINE = root / "build/ox-src"
@@ -131,6 +148,34 @@ while any(areas.values()):
             order.append(q.pop(0))
 log("%d mutants compile; %d will be run" % (len(planted), len(order)))
 
+# ---------------------------------------------------------------- the TCL harness, per file
+# (only in the scratch copy: what is compared stays as it is; these lines record, per test
+# file, the mutated lines it executes and its run time, and allow running a list of files)
+tcl_run = H / "checks/tcl-suite/run.sh"
+text = tcl_run.read_text()
+for old, new, n in (
+        ('        t0 = time.monotonic()\n        try:\n',
+         '        if os.environ.get("QA_TCL_REACH"):\n'
+         '            env["QA_REACH_ALL"] = os.path.join(os.environ["QA_TCL_REACH"], test_path.name + ".reach")\n'
+         '        t0 = time.monotonic()\n        try:\n', 1),
+        ('            elapsed = time.monotonic() - t0\n            cases, order, toperr, panic_msg = parse_log(log_path)\n'
+         '            return {\n                "rc": p.returncode,',
+         '            elapsed = time.monotonic() - t0\n'
+         '            if os.environ.get("QA_TCL_REACH"):\n'
+         '                with open(os.path.join(os.environ["QA_TCL_REACH"], test_path.name + ".s"), "a") as fh:\n'
+         '                    fh.write("%.2f\\n" % elapsed)\n'
+         '            cases, order, toperr, panic_msg = parse_log(log_path)\n'
+         '            return {\n                "rc": p.returncode,', 1),
+        ('all_tests = sorted(test_dir.glob("*.test"))\n',
+         'all_tests = sorted(test_dir.glob("*.test"))\n'
+         'if os.environ.get("QA_TCL_FILES"):\n'
+         '    keep = set(pathlib.Path(os.environ["QA_TCL_FILES"]).read_text().split("\\n"))\n'
+         '    all_tests = [t for t in all_tests if t.name in keep]\n', 1)):
+    if text.count(old) != n:
+        sys.exit("checks/tcl-suite/run.sh changed: cannot find %r" % old)
+    text = text.replace(old, new)
+tcl_run.write_text(text)
+
 # ---------------------------------------------------------------- cargo and git wrappers
 real_cargo = shutil.which("cargo")
 real_git = shutil.which("git")
@@ -166,7 +211,7 @@ ENV = dict(os.environ)
 ENV.update(REAL_CARGO=real_cargo, REAL_GIT=real_git, PREBUILT=str(PREBUILT), CORPUS_CACHE=str(CORPUS),
            PATH=str(SHIM) + os.pathsep + ENV["PATH"], ORIG_SQLITE3=str(H / "build/orig/sqlite3"),
            OX_SQLITE3=str(H / "build/ox/sqlite3"), ORIG_SQLITE3_SAN=os.environ.get("ORIG_SQLITE3_SAN", ""))
-for k in ("GITHUB_STEP_SUMMARY", "QA_MUTANT", "QA_REACH"):
+for k in ("GITHUB_STEP_SUMMARY", "QA_MUTANT", "QA_REACH", "QA_REACH_ALL", "QA_TCL_REACH", "QA_TCL_FILES"):
     ENV.pop(k, None)
 
 PANIC = re.compile(r"panicked at|has overflowed its stack|SIGSEGV|SIGABRT|core dumped")
@@ -367,12 +412,17 @@ TIERS = {"suite": suite, "fuzzcheck": fuzzcheck, "sqllogictest": sqllogictest, "
          "realistic": realistic, "rust": rust_specific, "faults": faults}
 
 
-def one(tier, mutant, known, limit, tag):
+def reach_ids(path):
+    """The ids of the mutated lines recorded under QA_REACH_ALL=path."""
+    return {int(p.name.rsplit(".", 1)[1]) for p in path.parent.glob(path.name + ".*")}
+
+
+def one(tier, mutant, known, limit, tag, extra=None):
     work = RUNS / ("%s-%s-%s" % (tier, mutant, tag))
     tmp = work / "tmp"
     tmp.mkdir(parents=True)
     reach = work / "reach"  # created by the engine if the mutated line runs
-    env = dict(ENV, TMPDIR=str(tmp), QA_MUTANT=str(mutant))
+    env = dict(ENV, TMPDIR=str(tmp), QA_MUTANT=str(mutant), **(extra or {}))
     if mutant:
         env["QA_REACH"] = str(reach)
     fn = TIERS[tier]
@@ -400,8 +450,12 @@ def harness_only(new):
 
 (results / "reach").mkdir(parents=True, exist_ok=True)
 tiers = stage["tiers"]
-ESTIMATE = {"suite": 20, "fuzzcheck": 180, "sqllogictest": 420, "tcl": 900, "realistic": 150, "rust": 200, "faults": 250}
+only = {t: set(v) for t, v in stage.get("only", {}).items()}
+ESTIMATE = {"suite": 20, "fuzzcheck": 180, "sqllogictest": 420, "tcl": 120, "realistic": 150, "rust": 200, "faults": 250}
+TCL_CHUNK_S, TCL_BUDGET_S = 60, 600  # baseline run time of the files tried at once / per mutant
 caught, died, passed, notes = {}, {}, {m: [] for m in order}, []
+killed, kill_tried, unreached = {}, {}, {m: [] for m in order}
+tcl_cut = set()
 
 
 def state_of(m):
@@ -411,22 +465,24 @@ def state_of(m):
         return caught[m]
     if m in died:
         return "harness died: " + died[m][0], died[m][1]
-    if m in passed and set(passed[m]) >= set(tiers):
+    needed = [t for t in tiers if m in only.get(t, order)]
+    if needed and set(passed.get(m, [])) >= set(needed):
         return "survived", ""
     if passed.get(m):
-        return "partly tested", "not tried by " + ",".join(t for t in tiers if t not in passed[m])
+        return "partly tested", "not tried by " + ",".join(t for t in needed if t not in passed[m])
     return "not run", ""
 
 
 def write_results():
     with open(results / "results.tsv", "w") as f:
-        f.write("id\tarea\tfunction\tkind\treached\tstate\tpassed_oracles\tevidence\n")
-        for m in sorted(mutants):
+        f.write("id\tarea\tfunction\tkind\treached\tstate\tpassed_oracles\tnot_executed_by\tnew_scenario\tevidence\n")
+        for m in order:
             d = mutants[m]
             state, ev = state_of(m)
-            reached = "yes" if (results / "reach" / str(m)).exists() else "no"
+            reached = "yes" if (results / "reach" / str(m)).exists() or m in killed else "no"
             f.write("\t".join([str(m), d["module"], d["function"], d["kind"], reached, state,
-                               ",".join(passed.get(m, [])), ev.replace("\t", " ").replace("\n", " ")]) + "\n")
+                               ",".join(passed.get(m, [])), ",".join(unreached[m]), killed.get(m, ("", ""))[0],
+                               ev.replace("\t", " ").replace("\n", " ")]) + "\n")
 
 
 def note_down(msg):
@@ -434,18 +490,129 @@ def note_down(msg):
     log(msg)
 
 
+# ------------------------------------------------ the new scenarios, on every mutant
+def scenario_signals(name, mutant, reach_all):
+    """What one new scenario reports with `mutant` active."""
+    work = RUNS / "kill"
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "tmp").mkdir(parents=True)
+    env = dict(ENV, TMPDIR=str(work / "tmp"), QA_MUTANT=str(mutant), TIMEOUT="20", PERF_RATIO="1000000")
+    if reach_all:
+        env["QA_REACH_ALL"] = str(reach_all)
+    signals = []
+    if name.startswith("crash:"):
+        run([sys.executable, "-I", str(CRASH / "crash_run.py"), str(CRASH / "scenarios"), str(work / "res"), name[6:]],
+            env, work / "out", 400)
+        got = rows(work / "res/crash.tsv")
+        if got is None:
+            signals.append("crash harness did not finish")
+        for r in got or []:
+            if r[0] != "SAME":
+                signals.append("%s %s %s %s" % tuple((r + ["", "", ""])[:4]))
+    else:
+        sql = NEW / (name + ".sql")
+        seed = sql.with_suffix(".db")
+        for tool in ("diff_run", "cross_check"):
+            cmd = [str(S / (tool + ".sh")), str(sql)] + ([str(seed)] if seed.exists() else [])
+            rc, _ = run(cmd, env, work / "out", 150)
+            if rc not in (0, 3):
+                text = (work / "out").read_text(errors="replace")
+                text = re.sub(r"time: original .*\n|/tmp\.\w+|\d+ ms", "", text)
+                signals.append("%s rc=%s %s" % (tool, rc, hex(hash_text(text))))
+    clean_tmp(work / "tmp")
+    return set(signals)
+
+
+def kill_stage():
+    names = sorted(p.stem for p in NEW.glob("*.sql"))
+    names += sorted("crash:" + p.name[:-4] for p in (CRASH / "scenarios").glob("*.sql") if not p.name.endswith(".after.sql"))
+    log("=== %d new scenarios, without a mutant" % len(names))
+    seen, runs_line = {}, {}
+    for n in list(names):
+        reach = RUNS / "kill-reach"
+        for f in RUNS.glob("kill-reach.*"):
+            f.unlink()
+        first, second = scenario_signals(n, 0, reach), scenario_signals(n, 0, reach)
+        seen[n] = first | second
+        runs_line[n] = reach_ids(reach)
+        if first != second:  # (it would "kill" whatever it runs)
+            names.remove(n)
+            note_down("NOT USED, two runs without a mutant disagree: %s %s" % (n, sorted(seen[n])))
+        elif seen[n]:
+            note_down("DIFFERS WITHOUT A MUTANT (a real difference or a bad scenario): %s %s" % (n, sorted(seen[n])))
+    for m in order:
+        if DEADLINE - time.monotonic() < 120:
+            note_down("deadline: new scenarios not tried on all mutants")
+            break
+        def own(n):
+            return re.match(r"(crash:)?m%d(\D|$)" % m, n) is not None
+        cand = sorted((n for n in names if m in runs_line[n]), key=lambda n: (not own(n), n))
+        for n in names:
+            if own(n) and m not in runs_line[n]:
+                note_down("%s never executes the line of mutant %d" % (n, m))
+        kill_tried[m] = len(cand)
+        def news(n):  # (FLAKY is the original disagreeing with itself, which no mutant causes)
+            return {s for s in scenario_signals(n, m, None) - seen[n] if not s.startswith("FLAKY ")}
+        for n in cand:
+            new = news(n)
+            if new and news(n):
+                killed[m] = (n, sorted(new)[0])
+                break
+            if own(n):
+                log("  %d: %s executes the line but reports nothing new" % (m, n))
+        log("  %d %s/%s: %s" % (m, mutants[m]["module"], mutants[m]["function"],
+                                "KILLED by " + killed[m][0] if m in killed else "not killed (%d scenarios run it)" % len(cand)))
+    write_results()
+
+
+if stage.get("kill"):
+    kill_stage()
+
+
+# ------------------------------------------------ the existing oracles
+def tcl_mutant(m, files, secs, seen, limit):
+    """Run the test files that execute the mutant's line, fastest first. Yields the result of
+    each group that reports news; the caller stops when a second run confirms one."""
+    chunks, spent = [[]], 0.0
+    for f in sorted((f for f in files if m in files[f] and f != "fuzz.test"), key=lambda f: (secs.get(f, 0), f)):
+        if spent >= TCL_BUDGET_S:
+            tcl_cut.add(m)
+            break
+        if chunks[-1] and (sum(secs.get(x, 0) for x in chunks[-1]) >= TCL_CHUNK_S or len(chunks[-1]) >= 40):
+            chunks.append([])
+        chunks[-1].append(f)
+        spent += secs.get(f, 0)
+    chunks = [c for c in chunks if c]
+    for i, chunk in enumerate(chunks):
+        listing = RUNS / "tcl-files"
+        listing.write_text("\n".join(chunk) + "\n")
+        extra = {"QA_TCL_FILES": str(listing)}
+        signals, note, tail, reached = one("tcl", m, seen, limit, "m", extra)
+        if signals - seen:
+            yield signals, note, tail, reached, extra
+        if i + 1 < len(chunks) and time.monotonic() + 300 > DEADLINE:
+            tcl_cut.add(m)
+            return
+
+
 for tier in tiers:
-    alive = [m for m in order if m not in caught]
+    alive = [m for m in order if m not in caught and m in only.get(tier, order)]
     if not alive:
-        break
-    if DEADLINE - time.monotonic() < 3 * ESTIMATE[tier]:
+        continue
+    if DEADLINE - time.monotonic() < (1500 if tier == "tcl" else 3 * ESTIMATE[tier]):
         note_down("deadline: oracle %s not run at all" % tier)
         continue
     log("=== oracle %s: two runs without a mutant, then %d mutants" % (tier, len(alive)))
-    seen, replay, broken = set(), 0, []
+    seen, replay, broken, executed, files, secs = set(), 0, [], set(), {}, {}
     for tag in ("base1", "base2"):
         t = time.monotonic()
-        signals, _, tail, _ = one(tier, 0, None, min(3600, max(60, DEADLINE - t)), tag)
+        reach = RUNS / ("reach-%s-%s" % (tier, tag))
+        per_file = RUNS / ("tclreach-" + tag)
+        extra = {"QA_REACH_ALL": str(reach)}
+        if tier == "tcl":
+            per_file.mkdir()
+            extra["QA_TCL_REACH"] = str(per_file)
+        signals, _, tail, _ = one(tier, 0, None, min(3600, max(60, DEADLINE - t)), tag, extra)
         replay = time.monotonic() - t  # (base2 runs the saved binaries, as every mutant does)
         log("  %s: %.0f s, %d signals: %s" % (tag, replay, len(signals), sorted(signals)[:12]))
         broken = [s for s in signals if s.startswith(("missing ", "exit "))]
@@ -453,36 +620,59 @@ for tier in tiers:
             print(tail)
             break
         seen |= signals
+        executed |= reach_ids(reach)
+        if tier == "tcl":
+            for f in per_file.glob("*.reach.*"):
+                test, mid = f.name.rsplit(".reach.", 1)
+                files.setdefault(test, set()).add(int(mid))
+            for f in per_file.glob("*.s"):
+                secs[f.name[:-2]] = max(secs.get(f.name[:-2], 0), sum(map(float, f.read_text().split())))
+            executed |= set().union(*files.values()) if files else set()
     if broken:
         note_down("oracle %s does not run cleanly without a mutant (%s): not used" % (tier, broken[:3]))
         continue
+    log("  the clean runs execute %d of the %d mutated lines" % (len(executed & set(alive)), len(alive)))
+    if not executed:  # every oracle runs some of them: the record itself must be broken
+        note_down("oracle %s recorded no mutated line at all: not used" % tier)
+        continue
     limit, done = replay * 2 + 90, 0
     for m in alive:
-        if time.monotonic() + replay + 60 > DEADLINE:
-            note_down("deadline: %s ran on %d of %d mutants" % (tier, done, len(alive)))
+        if m not in executed:
+            unreached[m].append(tier)
+            passed[m].append(tier)
+            continue
+        expected_s = ESTIMATE["tcl"] if tier == "tcl" else replay
+        if time.monotonic() + expected_s + 60 > DEADLINE:
+            note_down("deadline: %s ran on %d of %d mutants" % (tier, done, len([x for x in alive if x in executed])))
             break
         t = time.monotonic()
-        signals, note, tail, reached = one(tier, m, seen, limit, "m")
+        if tier == "tcl":
+            attempts = tcl_mutant(m, files, secs, seen, limit)
+        else:
+            attempts = [one(tier, m, seen, limit, "m") + ({},)]
         done += 1
-        new = signals - seen
-        verdict = "passed"
-        if new and not reached:
-            # the mutated line never ran, so this is not the mutant's doing
-            note_down("noise in %s while %d was active and never executed: %s" % (tier, m, sorted(new)[:2]))
-            seen |= new
-        elif new:
-            signals2, note2, tail2, reached2 = one(tier, m, seen, limit, "again")
-            new2 = signals2 - seen
-            if not (new2 and reached2):
-                note_down("not confirmed by a second run: %d in %s: %s" % (m, tier, note[:150]))
-            elif harness_only(new) and harness_only(new2):
-                verdict = "HARNESS DIED"
-                died[m] = (tier, note)
-                print(tail2)
-            else:
-                verdict = "CAUGHT"
-                caught[m] = (tier, note2 or note)
-        if verdict == "passed":
+        verdict, note = "passed", ""
+        for signals, note, tail, reached, extra in attempts:
+            new = signals - seen
+            if new and not reached:
+                # the mutated line never ran, so this is not the mutant's doing
+                note_down("noise in %s while %d was active and never executed: %s" % (tier, m, sorted(new)[:2]))
+                seen |= new
+            elif new:
+                signals2, note2, tail2, reached2 = one(tier, m, seen, limit, "again", extra)
+                new2 = signals2 - seen
+                if not (new2 and reached2):
+                    note_down("not confirmed by a second run: %d in %s: %s" % (m, tier, note[:150]))
+                elif harness_only(new) and harness_only(new2):
+                    verdict = "HARNESS DIED"
+                    died[m] = (tier, note)
+                    print(tail2)
+                    break
+                else:
+                    verdict = "CAUGHT"
+                    caught[m] = (tier, note2 or note)
+                    break
+        if verdict == "passed" and not (tier == "tcl" and m in tcl_cut):
             passed[m].append(tier)
         log("  %d %s/%s: %s (%.0f s) %s" % (m, mutants[m]["module"], mutants[m]["function"],
                                            verdict, time.monotonic() - t, note[:200]))
@@ -490,36 +680,46 @@ for tier in tiers:
 
 write_results()
 states = {m: state_of(m)[0] for m in order}
-ran = [m for m in order if m in caught or m in died or passed[m]]
 survivors = [m for m in order if states[m] == "survived"]
 partly = [m for m in order if states[m] == "partly tested"]
 dead = [m for m in order if states[m].startswith("harness died")]
 not_run = [m for m in order if states[m] == "not run"]
 judged = len(caught) + len(survivors)
+areas = sorted({mutants[m]["module"] for m in order})
 with open(results / "report.md", "w") as f:
     f.write("# Oracle strength, raw result of this run\n\n")
     anchors = sum(w.startswith("anchor:") for w in why_dropped.values())
-    f.write("ox-sqlite %s; catalog %d, anchor not found %d, do not compile %d, planted %d\n\n" %
-            (commit, len(mutants), anchors, len(why_dropped) - anchors, len(planted)))
-    f.write("oracles of this stage: %s (the slowdown rule is off)\n\n" % ", ".join(tiers))
-    f.write("caught %d, survived all of them %d (of which never executed: %d), partly tested %d, "
-            "harness died %d, not run %d\n\n" % (
-                len(caught), len(survivors), sum(not (results / "reach" / str(m)).exists() for m in survivors),
-                len(partly), len(dead), len(not_run)))
-    f.write("catch rate among the %d fully judged: %d%%\n\n" % (judged, round(100 * len(caught) / max(judged, 1))))
-    f.write("| oracle | caught first here |\n|---|---|\n")
-    for tier in tiers:
-        f.write("| %s | %d |\n" % (tier, sum(c[0] == tier for c in caught.values())))
-    f.write("\n| area | caught | survived | survivors (id) | other (id: state) |\n|---|---|---|---|---|\n")
-    for a in sorted({mutants[m]["module"] for m in order}):
-        ids = [m for m in order if mutants[m]["module"] == a]
-        f.write("| %s | %d | %d | %s | %s |\n" % (
-            a, sum(m in caught for m in ids), sum(m in survivors for m in ids),
-            " ".join(str(m) for m in ids if m in survivors),
-            "; ".join("%d: %s" % (m, states[m]) for m in ids if m not in caught and m not in survivors)))
+    f.write("ox-sqlite %s; catalog %d, anchor not found %d, do not compile %d, run here %d\n\n" %
+            (commit, len(mutants), anchors, len(why_dropped) - anchors, len(order)))
+    if stage.get("kill"):
+        f.write("## New scenarios\n\ncaught %d of %d\n\n| area | caught | not caught (id) |\n|---|---|---|\n" % (
+            len(killed), len(order)))
+        for a in areas:
+            ids = [m for m in order if mutants[m]["module"] == a]
+            f.write("| %s | %d | %s |\n" % (a, sum(m in killed for m in ids), " ".join(str(m) for m in ids if m not in killed)))
+        f.write("\nkilled = %s\n\n" % json.dumps({m: killed[m][0] for m in sorted(killed)}))
+    if tiers:
+        f.write("## Existing oracles of this stage: %s (the slowdown rule is off)\n\n" % ", ".join(tiers))
+        f.write("caught %d, survived all of them %d (of which never executed: %d), partly tested %d, "
+                "harness died %d, not run %d\n\n" % (
+                    len(caught), len(survivors), sum(not (results / "reach" / str(m)).exists() for m in survivors),
+                    len(partly), len(dead), len(not_run)))
+        f.write("catch rate among the %d fully judged: %d%%\n\n" % (judged, round(100 * len(caught) / max(judged, 1))))
+        f.write("| oracle | caught first here | does not execute the line |\n|---|---|---|\n")
+        for tier in tiers:
+            f.write("| %s | %d | %d |\n" % (tier, sum(c[0] == tier for c in caught.values()),
+                                            sum(tier in unreached[m] for m in order)))
+        f.write("\n| area | caught | survived | survivors (id) | other (id: state) |\n|---|---|---|---|---|\n")
+        for a in areas:
+            ids = [m for m in order if mutants[m]["module"] == a]
+            f.write("| %s | %d | %d | %s | %s |\n" % (
+                a, sum(m in caught for m in ids), sum(m in survivors for m in ids),
+                " ".join(str(m) for m in ids if m in survivors),
+                "; ".join("%d: %s" % (m, states[m]) for m in ids if m not in caught and m not in survivors)))
+        f.write("\nTCL files cut at %d s of test time: %s\n" % (TCL_BUDGET_S, json.dumps(sorted(tcl_cut))))
+        f.write("survivors = %s\n" % json.dumps(survivors))
+        f.write("partly tested = %s\n" % json.dumps(partly + dead))
+        f.write("not run = %s\n" % json.dumps(not_run))
     f.write("\n" + "".join("- %s\n" % n for n in notes))
-    f.write("\nsurvivors = %s\n" % json.dumps(survivors))
-    f.write("partly tested = %s\n" % json.dumps(partly + dead))
-    f.write("not run = %s\n" % json.dumps(not_run))
 print((results / "report.md").read_text())
-sys.exit(0 if ran else 1)
+sys.exit(0 if any(kill_tried.values()) or caught or died or any(passed.values()) else 1)

@@ -1,0 +1,17 @@
+-- mutant 5018: ON UPDATE actions must fire when a parent key changes to NULL (IS, not =)
+PRAGMA foreign_keys=ON;
+CREATE TABLE p(k UNIQUE);
+CREATE TABLE c1(x REFERENCES p(k) ON UPDATE CASCADE);
+INSERT INTO p VALUES(1);
+INSERT INTO c1 VALUES(1);
+UPDATE p SET k=NULL;
+SELECT quote(k) FROM p;
+SELECT quote(x) FROM c1;
+CREATE TABLE p2(k UNIQUE);
+CREATE TABLE c2(x REFERENCES p2(k) ON UPDATE SET NULL);
+INSERT INTO p2 VALUES(7);
+INSERT INTO c2 VALUES(7);
+UPDATE p2 SET k=NULL;
+SELECT quote(k) FROM p2;
+SELECT quote(x) FROM c2;
+PRAGMA foreign_key_check;

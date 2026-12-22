@@ -1,0 +1,12 @@
+-- mutant 5008: ORDER BY over a mixed ASC/DESC index must respect each column's index direction
+CREATE TABLE t(a INT, b INT, c INT);
+CREATE INDEX i ON t(a, b DESC, c);
+INSERT INTO t VALUES(1,1,1),(1,3,2),(1,2,3),(2,5,4),(2,4,5),(2,6,6),(3,0,7),(3,9,8);
+EXPLAIN QUERY PLAN SELECT a,b,c FROM t ORDER BY a, b;
+SELECT a,b,c FROM t ORDER BY a, b;
+EXPLAIN QUERY PLAN SELECT a,b,c FROM t ORDER BY a, b DESC;
+SELECT a,b,c FROM t ORDER BY a, b DESC;
+EXPLAIN QUERY PLAN SELECT a,b,c FROM t ORDER BY a DESC, b DESC;
+SELECT a,b,c FROM t ORDER BY a DESC, b DESC;
+EXPLAIN QUERY PLAN SELECT a,b,c FROM t ORDER BY a DESC, b;
+SELECT a,b,c FROM t ORDER BY a DESC, b;

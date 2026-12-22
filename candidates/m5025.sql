@@ -1,0 +1,12 @@
+-- mutant 5025: RTREE coordinate <= value must include rows equal to the value
+CREATE VIRTUAL TABLE r USING rtree(id, x0, x1);
+INSERT INTO r VALUES(1,5,6);
+INSERT INTO r VALUES(2,4,9);
+INSERT INTO r VALUES(3,7,8);
+SELECT id FROM r WHERE x0<=5 ORDER BY id;
+SELECT id FROM r WHERE x1<=8 ORDER BY id;
+CREATE VIRTUAL TABLE ri USING rtree_i32(id, x0, x1, y0, y1);
+INSERT INTO ri VALUES(1,5,6,10,20);
+INSERT INTO ri VALUES(2,4,9,30,40);
+SELECT id FROM ri WHERE x0<=5 AND y1<=20 ORDER BY id;
+SELECT count(*) FROM ri WHERE y0<=30;

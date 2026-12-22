@@ -31,6 +31,9 @@ HELPER = '''
 /// QA only (scratch copy): is mutant `id` the one switched on by QA_MUTANT?
 /// The first time it is, the file named by QA_REACH is created, so that a
 /// mutant no test ever executes can be told from one that goes unnoticed.
+/// With QA_REACH_ALL=PATH every mutated line that runs leaves an empty file
+/// PATH.ID, so that a test which never runs a line need not be repeated. (Not an
+/// append to one file: under a test's file size limit that fails silently.)
 #[allow(dead_code)]
 pub(crate) fn qa_on(id: u32) -> bool {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +41,16 @@ pub(crate) fn qa_on(id: u32) -> bool {
         std::env::var("QA_MUTANT").ok().and_then(|s| s.parse().ok()).unwrap_or(0)
     });
     static SEEN: AtomicBool = AtomicBool::new(false);
+    static ALL: std::sync::LazyLock<Option<std::ffi::OsString>> =
+        std::sync::LazyLock::new(|| std::env::var_os("QA_REACH_ALL"));
+    static HIT: [AtomicBool; 8192] = [const { AtomicBool::new(false) }; 8192];
+    if let Some(path) = &*ALL {
+        if !HIT[id as usize % 8192].swap(true, Ordering::Relaxed) {
+            let mut mark = path.clone();
+            mark.push(format!(".{id}"));
+            let _ = std::fs::File::create(mark);
+        }
+    }
     if *ON != id {
         return false;
     }
