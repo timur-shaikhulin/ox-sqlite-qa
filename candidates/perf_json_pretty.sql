@@ -1,1 +1,0 @@
-WITH RECURSIVE d(p) AS MATERIALIZED (SELECT json_pretty('[' || substr(replace(printf('%.*c', 500, 'x'), 'x', ',{"a":1,"b":"y"}'), 2) || ']')), c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i < 1000) SELECT sum(json_valid(p || printf('%*s', i, ''))) FROM d, c;

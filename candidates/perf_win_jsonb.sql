@@ -1,1 +1,0 @@
-SELECT count(*), sum(octet_length(r)) FROM (SELECT json(jsonb_group_object('t' || (i % 7), i) OVER (ORDER BY k DESC RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)) AS r FROM (WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i < 5400) SELECT i, i/60 AS k FROM c));
