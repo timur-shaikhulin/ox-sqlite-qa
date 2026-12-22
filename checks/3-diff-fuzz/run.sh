@@ -1,27 +1,37 @@
 #!/usr/bin/env bash
-# TEMPORARY probe; the real run.sh comes back with the next commit.
+# Check 3 (differential fuzzing). drive.py fuzzes (plan.json says what runs, known.json which
+# differences are open issues), then strength.py measures what the sources catch of the
+# mutants of check 1 (strength.json). About 3 hours together. See README.md.
+# Exit 0 when both ran, differences or not; non-zero if part of the harness failed.
 set -u
-here=$(cd "$(dirname "$0")" && pwd); W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; cd "$W"
-export QA_ROOT="${QA_ROOT:-$(cd "$here/../.." && pwd)}"
-python3 -B "$here/sources/damaged.py" --seed 2010 --count 500 --out gen >/dev/null 2>&1
-echo "## the damaged case through drive.py, 256 MiB then 2 GiB"
-python3 -B - "$here" gen/damaged-2010-00349.sql <<'P'
-import sys, resource; sys.path.insert(0, sys.argv[1]); import drive
-for cap in (drive.FILE_CAP, drive.ROOMY_CAP):
-    resource.setrlimit(resource.RLIMIT_FSIZE, (cap, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
-    for _ in range(3): r = drive.run_case(sys.argv[2]); print(cap, r.status, r.log)
-P
-echo "## leftover -wal"
-wal() { # NAME WRITER-URI READER-URI [rows]
-  { echo "ATTACH '$2' AS a;"; echo "PRAGMA a.journal_mode=WAL;"
-    [ -n "${4:-}" ] && printf '%s\n' "CREATE TABLE a.t(x);" "INSERT INTO a.t VALUES(1),(2);"
-    echo "ATTACH '$3' AS r;"; echo "SELECT count(*) FROM r.sqlite_schema;"; } >s.sql
-  for s in ORIG OX; do v=${s}_SQLITE3; rm -rf d; mkdir d
-    (cd d; "${!v}" -batch test.db <../s.sql >../o 2>&1; echo "$1 $s rc $?: $(tr '\n' ' ' <../o | cut -c1-160) | files: $(ls -s --block-size=1 | tail -n +2 | tr -s ' ' | tr '\n' ',')"); done; }
-wal default aux1.db 'file:aux1.db?mode=ro'
-wal excl 'file:aux1.db?vfs=unix-excl' 'file:aux1.db?mode=ro&vfs=unix-excl'
-wal excl-rows 'file:aux1.db?vfs=unix-excl' 'file:aux1.db?mode=ro&vfs=unix-excl' rows
-wal default-rows aux1.db 'file:aux1.db?mode=ro' rows
-wal excl-both-rw 'file:aux1.db?vfs=unix-excl' 'file:aux1.db?vfs=unix-excl'
-wal default-both-rw aux1.db aux1.db
-exit 0
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+: "${ORIG_SQLITE3:?}" "${OX_SQLITE3:?}" "${RESULTS_DIR:?}"
+export QA_ROOT="${QA_ROOT:-$root}"
+mkdir -p "$RESULTS_DIR"
+if [ -z "${SQLITE_SRC:-}" ]; then
+  SQLITE_SRC=$(bash "$root/ci/fetch_sqlite_src.sh" | tail -n 1)
+  [ -d "$SQLITE_SRC/test" ] || { echo "HARNESS FAILURE: the SQLite source tree was not fetched" >&2; exit 1; }
+fi
+export SQLITE_SRC
+# downloads of a source (sqlancer's jars), kept for both parts
+cache=$(mktemp -d); trap 'rm -rf "$cache"' EXIT
+export SQLANCER_CACHE="${SQLANCER_CACHE:-$cache}"
+
+# The limits of the two parts are guards only: each keeps to its own budget.
+timeout -k 60 "${FUZZ_GUARD_S:-10800}" python3 -u -B "$here/drive.py" --results "$RESULTS_DIR"; rc=$?
+case $rc in 124|137) echo "HARNESS FAILURE: drive.py was stopped after its time limit; summary.md is partial" ;; esac
+[ $rc -eq 2 ] && exit 2   # the shells cannot be compared: nothing to measure
+
+# strength.py's progress goes to a file; its end is printed after drive.py's clusters,
+# which have to stay within the last lines of this log that run_suite.sh shows.
+timeout -k 60 "${STRENGTH_GUARD_S:-4500}" python3 -u -B "$here/strength.py" "$RESULTS_DIR" \
+  >"$RESULTS_DIR/strength-log.txt" 2>&1; strength_rc=$?
+echo
+echo "## strength (exit $strength_rc; table in strength.tsv, all output in strength-log.txt)"
+tail -n 30 "$RESULTS_DIR/strength-log.txt" | cut -c1-300
+if [ $strength_rc -ne 0 ]; then
+  echo "HARNESS FAILURE: strength.py exit $strength_rc"
+  [ $rc -eq 0 ] && rc=1
+fi
+exit $rc

@@ -38,5 +38,6 @@
   {"issue": 47, "kinds": ["perf"], "pattern": "(?i)\\bjson_pretty\\s*\\("},
   {"issue": 50, "kinds": ["perf"], "pattern": "(?i):p0001,\\s*:p0002|'true,false,null,'"},
   {"issue": 65, "pattern": "(?i)\\bmode=ro\\b", "also": ["(?i)locking_mode\\s*=\\s*'?exclusive", "(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^-Runtime error near line [0-9]+: disk I/O error \\(3850\\)$"]},
-  {"issue": 50, "kinds": ["rc", "out"], "pattern": "'true,false,null,'", "also": ["(?m)^\\+124$"]}
+  {"issue": 50, "kinds": ["rc", "out"], "pattern": "'true,false,null,'", "also": ["(?m)^\\+124$"]},
+  {"issue": 65, "kinds": ["files"], "pattern": "(?i)\\bmode=ro\\b", "also": ["(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  \\S+-wal$"]}
 ]
