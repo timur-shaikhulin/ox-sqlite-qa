@@ -1,3 +1,5 @@
+PRAGMA page_size=1024;
+PRAGMA auto_vacuum=FULL;
 CREATE TABLE t1(id INTEGER PRIMARY KEY ON CONFLICT IGNORE, name INT AS (json_error_position(id)), "a b", k INT, CHECK (coalesce(length("a b"), 0) + coalesce(length("a b"), 0) < 4000)) ;
 INSERT OR IGNORE INTO t1(id, "a b", k) WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 150) SELECT (1 + (n*59)%101), CASE n % 5 WHEN 0 THEN n WHEN 1 THEN n * 0.5 WHEN 2 THEN 't' || (n % 7) WHEN 3 THEN x'00ff' ELSE NULL END, 3 - n FROM c;
 INSERT INTO t1(id, "a b", k) VALUES (152, 32768, 89), (153, 30, '5.0'), (154, ' 12 ', 51), (155, 67, 113), (156, 68, 111), (NULL, NULL, 119), (158, 99, 110);

@@ -14,7 +14,9 @@ if ! (cd "$here/$part" && RESULTS_DIR="$work" timeout -k 10 1800 bash ./part.sh)
   exit 0
 fi
 tab=$(printf '\t')
-if grep -E "^DIFF$tab($re)$tab" "$work/$part.tsv" | cut -c1-400; then
+found=$(grep -E "^DIFF$tab($re)$tab" "$work/$part.tsv" | cut -c1-400)
+if [ -n "$found" ]; then
+  printf '%s\n' "$found"
   exit 1
 fi
 echo "no difference in the cases: $re"
