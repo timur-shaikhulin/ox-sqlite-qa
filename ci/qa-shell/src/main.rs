@@ -1043,6 +1043,28 @@ fn run_dot_command(state: &mut State, line: &str, line_no: usize, out: &mut impl
     }
 }
 
+/// True if `sql` holds nothing but white space and finished comments, as in the
+/// sqlite3 shell: such lines are dropped, so that a dot command may follow them.
+fn only_comments(sql: &[u8]) -> bool {
+    let mut i = 0;
+    while i < sql.len() {
+        let rest = &sql[i..];
+        if rest[0].is_ascii_whitespace() {
+            i += 1;
+        } else if rest.starts_with(b"--") {
+            i += rest.iter().position(|&b| b == b'\n').map_or(rest.len(), |n| n + 1);
+        } else if rest.starts_with(b"/*") {
+            match rest[2..].windows(2).position(|w| w == b"*/") {
+                Some(n) => i += n + 4,
+                None => return false,
+            }
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
 fn run_reader(state: &mut State, mut reader: impl BufRead, out: &mut impl Write) {
     let mut line_buf = Vec::new();
     let mut sql_buf: Vec<u8> = Vec::new();
@@ -1078,6 +1100,10 @@ fn run_reader(state: &mut State, mut reader: impl BufRead, out: &mut impl Write)
         sql_buf.extend_from_slice(&line_buf);
         if !line_buf.ends_with(b"\n") {
             sql_buf.push(b'\n');
+        }
+        if only_comments(&sql_buf) {
+            sql_buf.clear();
+            continue;
         }
         let acc_str = String::from_utf8_lossy(&sql_buf).into_owned();
         if state.engine.complete(&acc_str) {
