@@ -52,6 +52,7 @@ The gate passes only when: no difference is left untriaged (each one sits in `re
 - Keep scenarios deterministic: no `random()`, `randomblob()`, `'now'`, or queries whose row order is undefined.
 - An exotic bug is still reported, with `likelihood:low`.
 - This repository is public: never put secrets, tokens, local usernames, private paths or source code of private repositories into a commit, an issue, a pull request or CI output.
+- Nothing from the project's private repositories goes into a public place: not a file, not an excerpt, not a paraphrase. Public places include commits and commit messages, pull request titles and bodies, issues and comments, CI logs and artifacts, generated files, packages, images, and any external site. Do not link to a private repository or describe what is in it. What is public is decided only by the owner, item by item: when work here needs something from there, stop and ask. The check `Nothing confidential` finds only text that carries the private files' marker; an excerpt without it, or a paraphrase, is yours to notice.
 
 ## From a difference to an issue
 
