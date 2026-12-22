@@ -84,6 +84,7 @@ jobs:
         with:
           name: part-suite
           path: results
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 7
 
@@ -116,8 +117,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: part-shard-${{ matrix.check }}-${{ matrix.shard }}
+          name: part-shard-${{ matrix.check }}@${{ matrix.shard }}
           path: results
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 7
 
@@ -129,6 +131,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # A shard that died left nothing now, but an earlier attempt of this run may have left a result.
+      - name: Every shard ran to its end in this attempt
+        run: '[ "$SHARDS" = "[]" ] && [ "$RESULT" = skipped ] || [ "$RESULT" = success ]'
+        env:
+          SHARDS: ${{ needs.plan.outputs.shards }}
+          RESULT: ${{ needs.shard.result }}
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
@@ -146,8 +154,8 @@ jobs:
 
   merge-gate:
     name: Merge gate
-    # (not success(): that is false when no check has shards and their job was skipped)
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    # Always: GitHub takes a skipped required check as passed. Its first step looks at the other jobs.
+    if: ${{ always() && github.event_name == 'pull_request' }}
     needs: [selftest, collect]
     runs-on: ubuntu-24.04
     timeout-minutes: 10

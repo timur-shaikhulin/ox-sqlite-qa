@@ -141,6 +141,7 @@ grep -q "ran a" "$T/shard.out";                                                 
 echo 0 >"$T/r/results/shards/demo@a"; echo 0 >"$T/r/results/shards/demo@b-2"
 [ "$(collect)" = "0 0 " ];                                                        expect "shards: all passed" 0 $?
 printf 'a\na\n' >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1; expect "shards: a double name is refused" 2 $?
+printf 'a b\n' >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1; expect "shards: two names on a line are refused" 2 $?
 : >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1;     expect "shards: an empty list is refused" 2 $?
 
 echo; if [ $fails -eq 0 ]; then echo "SELFTEST: PASS"; else echo "SELFTEST: $fails FAILED"; fi

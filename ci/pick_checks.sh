@@ -19,7 +19,7 @@ for name in "${names[@]}"; do
   list="checks/$name/SHARDS"
   if [ ! -f "$list" ]; then [ "$mode" = whole ] && echo "$name"; continue; fi
   [ "$mode" = shards ] || continue
-  shards=$(sed -E 's/#.*//; s/[[:space:]]+//g; /^$/d' "$list")
+  shards=$(sed -E 's/#.*//; s/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d' "$list")
   if [ -z "$shards" ] || [ -n "$(sort <<<"$shards" | uniq -d)" ] || grep -qvE '^[A-Za-z0-9][A-Za-z0-9._-]*$' <<<"$shards" \
      || ! grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$' <<<"$name"; then
     echo "::error::$list: one shard per line, each once, letters, digits, '.', '_' and '-' only" >&2; exit 2
