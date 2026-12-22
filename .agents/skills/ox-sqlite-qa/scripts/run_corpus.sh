@@ -45,8 +45,11 @@ while IFS=$'\t' read -r st sql log; do
     for again in 1 2; do
       echo "--- run $again alone:" >>"$log"
       line=$(one "$sql" "$out/alone" "$here"); st=${line%%$'\t'*}
-      cat "$out"/alone/logs/*.log >>"$log" 2>/dev/null; rm -f "$out"/alone/logs/*.log
-      [ "$st" = DIFF ] || break
+      other=${line##*$'\t'}
+      # done if it was fast, or if it differs by more than its time: that counts at once
+      more=1; [ "$st" = DIFF ] && only_slow "$other" && more=0
+      [ "$st" = SAME ] || { cat "$other" >>"$log"; rm -f "$other"; }
+      [ $more = 0 ] || break
     done
     if [ "$st" = SAME ]; then echo "not slow alone: SAME" >>"$log"; echo "slow only beside other jobs: $sql"; fi
   fi
