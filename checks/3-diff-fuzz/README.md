@@ -4,6 +4,16 @@
 skill's `diff_run.sh` (unchanged: stdout, stderr, exit code, every file's hash, time),
 sorts the differences by cause and shrinks one case of each cause.
 
+Then `strength.py` runs the same sources against mutants of check 1. About 3 hours together
+(`plan.json` and `strength.json` hold the budgets). The result is not clean, and `run.sh`
+exits non-zero, if a harness failure is listed: a source that fails to generate, runs no
+case, is partly blind (its `fail_on` in `plan.json`), is mostly flaky or failing, or a case
+the harness could not judge.
+
+In the results: `summary.md` (failures first, then counts per source and the clusters),
+`clusters.tsv`, `clusters/cNNN/` (the case, its reduced form, the difference), `samples/`,
+`strength.tsv`, `strength-notes.md`, `strength-log.txt`.
+
 ## A source: `sources/NAME.py`
 
     python3 sources/NAME.py --seed N --count K --out DIR
@@ -27,3 +37,5 @@ sorts the differences by cause and shrinks one case of each cause.
 * Small: well under a second on the original.
 * Statements may fail (error texts are compared too), but a source whose statements mostly
   fail tests little: aim for under 20% errors.
+
+**Bug hunter:** OxHunter

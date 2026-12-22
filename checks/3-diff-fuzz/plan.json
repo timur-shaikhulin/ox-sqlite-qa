@@ -1,0 +1,16 @@
+{
+  "budget_s": 900,
+  "reduce_budget_s": 300,
+  "reduce_one_s": 300,
+  "round_s": 120,
+  "gen_timeout_s": 1200,
+  "seed": 1000,
+  "sources": [
+    {"name": "weak", "cases": 1000, "share": 0.25},
+    {"name": "core", "cases": 1000, "share": 0.25},
+    {"name": "mutate", "cases": 1000, "share": 0.2,
+     "fail_on": "\\b0 (scenarios|test files|fuzzdata entries)\\b|fuzzdata\\S* not read"},
+    {"name": "damaged", "cases": 500, "share": 0.15},
+    {"name": "sqlancer", "cases": 200, "share": 0.15}
+  ]
+}
