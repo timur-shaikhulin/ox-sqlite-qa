@@ -3,7 +3,8 @@
 #   - it passes only when every difference is a known bug (regressions/N.sql, issue #N open, or
 #     closed as a known limitation), nothing is flaky or broken, and every check script exited 0;
 #   - a bug whose every file in regressions/ is SAME is fixed: its issue is closed, with the
-#     ox-sqlite commit that has the fix;
+#     ox-sqlite commit that has the fix. Not one labelled "performance": a time near the limit
+#     (PERF_RATIO) is SAME in one run and not in the next, so it is closed by who measured it;
 #   - a closed bug that differs again is reopened with the label "regression", and the run fails.
 # Issues are changed only when CHANGE_ISSUES=1 (ox-sqlite's main was tested, with BUG_TOKEN).
 # Env: BUG_REPO (owner/name), GH_TOKEN, OX_COMMIT, RUN_URL. Input: results/all.tsv, results/checks.tsv.
@@ -28,10 +29,11 @@ fi
 nums=$(cut -f2 results/all.tsv | sed -nE 's#^regressions/([0-9]+)([^0-9].*)?\.sql$#\1#p' | sort -un)
 for n in $nums; do
   others=$(awk -F'\t' -v n="$n" '$2 ~ "^regressions/" n "([^0-9].*)?\\.sql$" && $1 != "SAME" {print $1}' results/all.tsv | sort -u | tr '\n' ' ')
-  state=$($GH api "repos/$BUG_REPO/issues/$n" --jq '[.state, (if ([.labels[].name]|index("known-limitation")) then "limitation" else "bug" end), (if .pull_request then "pr" else "issue" end)] | join(" ")' 2>/dev/null || true)
+  state=$($GH api "repos/$BUG_REPO/issues/$n" --jq '[.state, (if ([.labels[].name]|index("known-limitation")) then "limitation" elif ([.labels[].name]|index("performance")) then "performance" else "bug" end), (if .pull_request then "pr" else "issue" end)] | join(" ")' 2>/dev/null || true)
   case "$others" in *FLAKY*|*ERROR*) no "#$n: its reproduction is $others"; continue ;; esac
   case "$state:$others" in
     *" pr:"*|:*) no "regressions/$n: #$n is no issue of $BUG_REPO" ;;
+    "open performance "*:) echo "#$n: a slow one that was fast enough in this run: left open, closed by who measures it" ;;
     "open "*:)
       echo "#$n: every reproduction gives the original's result: fixed"
       change issue close "$n" -R "$BUG_REPO" --reason completed --comment "Fixed: every reproduction of this issue gives SQLite's result at ox-sqlite $OX_COMMIT ([run](${RUN_URL:-})). The reproductions stay in QA's regressions/, so it is reopened if it comes back." ;;

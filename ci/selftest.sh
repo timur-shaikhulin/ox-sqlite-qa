@@ -87,6 +87,7 @@ case "$1 $2" in
   "api "*/issues/7) echo "open bug issue" ;;
   "api "*/issues/8) echo "closed bug issue" ;;
   "api "*/issues/9) echo "closed limitation issue" ;;
+  "api "*/issues/10) echo "open performance issue" ;;
   "api "*) exit 1 ;;
   *) echo "$1 $2 $3" >>"$GHV_LOG" ;;
 esac
@@ -108,6 +109,9 @@ verdict 'DIFF\tregressions/8.sql\n' '';                                         
 [ "$(changed)" = "issue reopen 8,issue edit 8," ];                                      expect "verdict: ... and is reopened" 0 $?
 verdict 'DIFF\tregressions/9.sql\n' '';                                                 expect "verdict: a known limitation passes" 0 $?
 [ -z "$(changed)" ];                                                                    expect "verdict: ... and stays closed" 0 $?
+verdict 'SAME\tregressions/10.sql\n' '';                                                expect "verdict: a slow one fast enough once passes" 0 $?
+[ -z "$(changed)" ];                                                                    expect "verdict: ... and stays open" 0 $?
+verdict 'DIFF\tregressions/10.sql\n' '';                                                expect "verdict: an open slow one passes" 0 $?
 verdict 'DIFF\tcorpus/a.sql\n' '';                                                      expect "verdict: an unknown difference fails" 1 $?
 verdict 'FLAKY\tregressions/7.sql\n' '';                                                expect "verdict: a flaky reproduction fails" 1 $?
 verdict 'DIFF\tregressions/55.sql\n' '';                                                expect "verdict: an unknown issue fails" 1 $?
