@@ -1,0 +1,29 @@
+# Check 3: differential fuzzing
+
+`run.sh` generates SQL from several sources, runs every case on both engines with the
+skill's `diff_run.sh` (unchanged: stdout, stderr, exit code, every file's hash, time),
+sorts the differences by cause and shrinks one case of each cause.
+
+## A source: `sources/NAME.py`
+
+    python3 sources/NAME.py --seed N --count K --out DIR
+
+* Writes K cases `DIR/NAME-N-00000.sql`, ... and nothing else outside DIR.
+* A case that starts from a damaged or unusual database also has `CASE.base.sql` (run by the
+  original shell to build `CASE.db`) and may have `CASE.patch` (lines `OFFSET HEXBYTES`,
+  written over the file afterwards).
+* The same seed gives the same bytes. Python 3 standard library only, never `sqlite3`.
+* Environment in CI: `QA_ROOT` (this repository), `SQLITE_SRC` (upstream source tree),
+  `ORIG_SQLITE3` (the original shell, for reading upstream corpora).
+* The shell is `ci/qa-shell` run as `sqlite3 -batch test.db <case.sql`: only the dot commands
+  that driver implements.
+
+## What a case may contain
+
+* One statement per line (the reducer drops lines).
+* Deterministic: no `random()`, `randomblob()`, `'now'`, `current_*`; every query that can
+  return more than one row is ordered by something that fixes the order completely.
+* Relative file names only.
+* Small: well under a second on the original.
+* Statements may fail (error texts are compared too), but a source whose statements mostly
+  fail tests little: aim for under 20% errors.
