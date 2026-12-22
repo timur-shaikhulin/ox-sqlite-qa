@@ -1456,6 +1456,7 @@ def load_plan(path, env=os.environ):
         plan["reduce_budget_s"] = float(env["FUZZ_REDUCE_BUDGET_S"])
     if env.get("FUZZ_SEED"):
         plan["seed"] = int(env["FUZZ_SEED"])
+    plan["seed"] += int(env.get("FUZZ_SEED_ADD") or 0)
     if env.get("FUZZ_SOURCES"):
         names = env["FUZZ_SOURCES"].split(",")
         have = {s["name"]: s for s in plan["sources"]}

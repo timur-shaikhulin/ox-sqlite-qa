@@ -414,6 +414,11 @@ def main():
     results = pathlib.Path(sys.argv[1]).resolve()
     results.mkdir(parents=True, exist_ok=True)
     cfg = json.loads((HERE / "strength.json").read_text())
+    if os.environ.get("STRENGTH_BUDGET_S"):
+        cfg["budget_s"] = float(os.environ["STRENGTH_BUDGET_S"])
+    if os.environ.get("STRENGTH_PART"):  # "2/3": every third planted bug, from the second
+        part, parts = map(int, os.environ["STRENGTH_PART"].split("/"))
+        cfg["ids"] = cfg["ids"][part - 1::parts]
     deadline = T0 + cfg["budget_s"]
     jobs = int(os.environ.get("JOBS") or os.cpu_count() or 1)
     root = pathlib.Path(os.environ.get("QA_ROOT") or HERE.parents[1]).resolve()
