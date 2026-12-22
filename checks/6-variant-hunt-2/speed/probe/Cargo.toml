@@ -1,0 +1,14 @@
+[package]
+name = "speed-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[features]
+# On in the build over rusqlite: adds the plain C loop shown beside batch_tail.
+original = []
+
+# part.sh appends the `rusqlite` dependency: rusqlite over the original
+# SQLite, or ox-rusqlite under the same name. The source is the same.
+[dependencies]
