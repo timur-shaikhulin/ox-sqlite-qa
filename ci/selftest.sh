@@ -79,6 +79,39 @@ gate 'Goal: x\nGoal reached: no\nIssues: #7\n' 'SAME\tcorpus/a.sql\n';          
 gate 'Goal: x\nGoal reached: yes\n' 'SAME\tcorpus/a.sql\n';                        expect "gate: missing Issues line blocks"          1 $?
 gate 'Goal: x\nGoal reached: yes\nIssues: #9\n' 'SAME\tcorpus/a.sql\n';            expect "gate: a pull request is not an issue"      1 $?
 gate 'Goal: x\nGoal reached: yes\nIssues: none found\n' 'SAME\tcorpus/a.sql\n';    expect "gate: explicit none found passes"          0 $?
+
+# the verdict outside pull requests, with a stand-in for gh that records what it is asked to change
+cat >"$T/ghv" <<'EOS'
+#!/bin/sh
+case "$1 $2" in
+  "api "*/issues/7) echo "open bug issue" ;;
+  "api "*/issues/8) echo "closed bug issue" ;;
+  "api "*/issues/9) echo "closed limitation issue" ;;
+  "api "*) exit 1 ;;
+  *) echo "$1 $2 $3" >>"$GHV_LOG" ;;
+esac
+EOS
+chmod +x "$T/ghv"
+verdict() { # ALL_TSV_TEXT CHECKS_TSV_TEXT -> exit code; what it changed is in $T/changed
+  rm -rf "$T/v"; mkdir -p "$T/v/ci" "$T/v/results"; cp ci/verdict.sh "$T/v/ci/"; : >"$T/changed"
+  printf '%b' "$1" >"$T/v/results/all.tsv"; printf '%b' "$2" >"$T/v/results/checks.tsv"
+  ( cd "$T/v" && GH="$T/ghv" GHV_LOG="$T/changed" CHANGE_ISSUES=1 BUG_REPO=o/r OX_COMMIT=abc ci/verdict.sh >/dev/null 2>&1 )
+}
+changed() { tr '\n' ',' <"$T/changed"; }
+verdict 'SAME\tcorpus/a.sql\nDIFF\tregressions/7.sql\nSAME\tregressions/7_b.sql\n' '';  expect "verdict: an open bug passes" 0 $?
+[ -z "$(changed)" ];                                                                    expect "verdict: a bug half fixed stays open" 0 $?
+verdict 'SAME\tregressions/7.sql\nSAME\tregressions/7_b.sql\n' '';                       expect "verdict: a fixed bug passes" 0 $?
+[ "$(changed)" = "issue close 7," ];                                                    expect "verdict: a fixed bug is closed" 0 $?
+verdict 'SAME\tregressions/7.sql\nXDIFF\tregressions/7.sql\n' '';                        expect "verdict: a cross difference counts" 0 $?
+[ -z "$(changed)" ];                                                                    expect "verdict: ... and keeps the bug open" 0 $?
+verdict 'DIFF\tregressions/8.sql\n' '';                                                 expect "verdict: a closed bug that is back fails" 1 $?
+[ "$(changed)" = "issue reopen 8,issue edit 8," ];                                      expect "verdict: ... and is reopened" 0 $?
+verdict 'DIFF\tregressions/9.sql\n' '';                                                 expect "verdict: a known limitation passes" 0 $?
+[ -z "$(changed)" ];                                                                    expect "verdict: ... and stays closed" 0 $?
+verdict 'DIFF\tcorpus/a.sql\n' '';                                                      expect "verdict: an unknown difference fails" 1 $?
+verdict 'FLAKY\tregressions/7.sql\n' '';                                                expect "verdict: a flaky reproduction fails" 1 $?
+verdict 'DIFF\tregressions/55.sql\n' '';                                                expect "verdict: an unknown issue fails" 1 $?
+verdict 'SAME\tcorpus/a.sql\n' 'tcl\t1\n';                                              expect "verdict: a failed check script fails" 1 $?
 gate 'Goal reached: yes\nIssues: none found\n' 'SAME\tcorpus/a.sql\n';             expect "gate: missing goal blocks"                 1 $?
 
 # the suite end to end, in a scratch copy

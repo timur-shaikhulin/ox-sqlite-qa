@@ -37,6 +37,8 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    outputs:
+      ox_commit: ${{ steps.ox.outputs.commit }}
     env:
       OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
       OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
@@ -49,6 +51,8 @@ jobs:
         with:
           ox-repo: ${{ vars.OX_SQLITE_REPO }}
           ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
+      - id: ox
+        run: echo "commit=$(git -C build/ox-src rev-parse HEAD)" >>"$GITHUB_OUTPUT"
       - run: ci/run_suite.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -82,3 +86,26 @@ jobs:
           BUG_REPO: ${{ vars.OX_SQLITE_REPO }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: ci/merge_gate.sh
+
+  # Outside pull requests: is every difference a known bug? A release of ox-sqlite looks for
+  # this job by its name (its commit) and does not merge without it.
+  verdict:
+    name: Checked ${{ needs.suite.outputs.ox_commit }}
+    if: github.event_name != 'pull_request'
+    needs: [selftest, suite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: results
+          path: results
+      - env:
+          GH_TOKEN: ${{ secrets.BUG_TOKEN || github.token }}
+          BUG_REPO: ${{ vars.OX_SQLITE_REPO }}
+          OX_COMMIT: ${{ needs.suite.outputs.ox_commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # (an issue is closed or reopened by what ox-sqlite's main does, never by another commit)
+          CHANGE_ISSUES: ${{ secrets.BUG_TOKEN && github.ref == 'refs/heads/main' && !inputs.ox_ref && '1' || '0' }}
+        run: ci/verdict.sh
