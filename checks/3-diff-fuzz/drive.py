@@ -1247,6 +1247,10 @@ class Fuzzer:
             if c["converged"] or small or irreducible(left, text_of(c["reduced"]), log):
                 return "known #%d" % after
             return "looks like #%d, half reduced" % after
+        if before and after == before:  # the difference did not show again: nothing smaller to judge by
+            return "looks like #%d, not reduced" % before
+        if before and after and c["reduced_sig"]:  # e.g. a case with two issues, of which the reducer kept one
+            return "looks like #%d, reduced to #%d" % (before, after)
         if (before or after) and c["reduced_sig"]:
             c["why"] = (c["why"] + " " if c["why"] else "") + "matched #%s only %s reduction: not labelled" % (
                 before or after, "before" if before else "after")
