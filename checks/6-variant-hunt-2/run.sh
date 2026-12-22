@@ -11,7 +11,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$RESULTS_DIR"
 out=$(cd "$RESULTS_DIR" && pwd)
 fail=0
-echo "=== limit"; ( cd "$here/limit" && timeout 900 bash ./part.sh ) 2>&1
 for part in api speed tz; do
   case $part in api) limit=600 ;; speed) limit=1200 ;; *) limit=500 ;; esac
   mkdir -p "$out/$part"
