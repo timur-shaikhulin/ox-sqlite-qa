@@ -1,5 +1,5 @@
--- mutant 3009: max() must keep the first of equal maxima (bare columns and value type come from that row)
 .mode quote
+-- mutant 3009: max() must keep the first of equal maxima (bare columns and value type come from that row)
 CREATE TABLE t(id INTEGER PRIMARY KEY, x, y TEXT);
 INSERT INTO t VALUES(1, 5, 'first'),(2, 3, 'low'),(3, 5.0, 'second'),(4, 1, 'last');
 SELECT max(x), typeof(max(x)) FROM t;

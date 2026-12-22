@@ -1,0 +1,16 @@
+-- mutant 3019: partial indexes WHERE x IS TRUE / IS FALSE must not hold NULL rows (index build, INSERT, UPDATE, uniqueness check, cross-engine integrity_check)
+CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, x);
+INSERT INTO t VALUES(1,10,1),(2,20,NULL),(3,30,0);
+CREATE INDEX it ON t(k) WHERE x IS TRUE;
+CREATE INDEX ife ON t(k) WHERE x IS FALSE;
+INSERT INTO t VALUES(4,40,NULL),(5,50,2),(6,60,0.0);
+UPDATE t SET x=NULL WHERE id=5;
+SELECT 'true', id, k FROM t INDEXED BY it WHERE x IS TRUE ORDER BY k;
+SELECT 'false', id, k FROM t INDEXED BY ife WHERE x IS FALSE ORDER BY k;
+CREATE TABLE u(id INTEGER PRIMARY KEY, k INTEGER, x);
+CREATE UNIQUE INDEX uk ON u(k) WHERE x IS TRUE;
+INSERT INTO u VALUES(1,7,1);
+INSERT INTO u VALUES(2,7,NULL);
+INSERT INTO u VALUES(3,7,NULL);
+SELECT id, k, quote(x) FROM u ORDER BY id;
+PRAGMA integrity_check;

@@ -1,5 +1,5 @@
--- mutant 3025: indexed GLOB/LIKE of form prefix, wildcard, one char is not a pure prefix match
 .mode quote
+-- mutant 3025: indexed GLOB/LIKE of form prefix, wildcard, one char is not a pure prefix match
 CREATE TABLE t(x TEXT);
 CREATE INDEX i ON t(x);
 INSERT INTO t VALUES('abc'),('abcd'),('abcxd'),('abcz'),('abd'),('abcde');

@@ -1,0 +1,14 @@
+-- mutant 3019: the same jump reached from CASE, iif, FILTER, HAVING, LEFT JOIN ON, a trigger WHEN clause and a nested truth test
+CREATE TABLE t(id INTEGER PRIMARY KEY, g INTEGER, x);
+CREATE TABLE log(id INTEGER, tag TEXT);
+CREATE TRIGGER tr1 AFTER INSERT ON t WHEN new.x IS TRUE BEGIN INSERT INTO log VALUES(new.id,'T'); END;
+CREATE TRIGGER tr2 AFTER INSERT ON t WHEN new.x IS FALSE BEGIN INSERT INTO log VALUES(new.id,'F'); END;
+INSERT INTO t VALUES(1,1,1),(2,1,NULL),(3,2,0),(4,2,NULL),(5,3,NULL),(6,3,NULL),(7,4,5);
+SELECT id, tag FROM log ORDER BY id, tag;
+SELECT id, CASE WHEN x IS TRUE THEN 'T' ELSE 'e' END, CASE WHEN x IS FALSE THEN 'F' ELSE 'e' END, iif(x IS TRUE,'T','e'), iif(x IS FALSE,'F','e') FROM t ORDER BY id;
+SELECT count(*) FILTER (WHERE x IS TRUE), count(*) FILTER (WHERE x IS FALSE), sum(id) FILTER (WHERE x IS TRUE) FROM t;
+SELECT 'having-true', g FROM t GROUP BY g HAVING max(x) IS TRUE ORDER BY g;
+SELECT 'having-false', g FROM t GROUP BY g HAVING max(x) IS FALSE ORDER BY g;
+SELECT a.id, b.id FROM t AS a LEFT JOIN t AS b ON b.id=a.id AND b.x IS TRUE ORDER BY a.id;
+SELECT a.id, b.id FROM t AS a LEFT JOIN t AS b ON b.id=a.id AND b.x IS FALSE ORDER BY a.id;
+SELECT id, CASE WHEN (x IS TRUE) IS TRUE THEN 'T' ELSE 'e' END, CASE WHEN (x IS FALSE) IS TRUE THEN 'F' ELSE 'e' END FROM t ORDER BY id;

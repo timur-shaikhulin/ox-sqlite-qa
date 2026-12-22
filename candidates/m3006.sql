@@ -1,5 +1,5 @@
--- mutant 3006: arithmetic on text with an integer prefix (12abc) must stay INTEGER
 .mode quote
+-- mutant 3006: arithmetic on text with an integer prefix (12abc) must stay INTEGER
 SELECT '12abc'+1, typeof('12abc'+1);
 SELECT '7 x'*3, '5q'-9, -'8z', '100_'/7, '17apples' % 5;
 CREATE TABLE t(a TEXT);
