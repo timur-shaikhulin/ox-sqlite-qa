@@ -5,6 +5,7 @@
 #   3. automatic reduction of differing candidates
 #   4. the check scripts: checks/NAME/run.sh that this pull request touches
 #      (on a nightly or manual run: every check that has a file named NIGHTLY)
+#      A check with a file SHARDS runs on runners of its own instead: ci/run_shard.sh
 # Writes results/ (uploaded as the artifact "results") and a job summary, and prints the
 # logs of non-SAME cases and of the check scripts into the job log.
 # Exit: 0 unless the harness itself failed. Differences are judged by ci/merge_gate.sh.
@@ -43,14 +44,8 @@ while IFS=$'\t' read -r st path; do
   n=$((n + 1))
 done <"$all"
 
-checks=()
-if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ -n "${GITHUB_BASE_REF:-}" ]; then
-  git fetch -q --depth 200 origin "$GITHUB_BASE_REF" 2>/dev/null || true
-  while IFS= read -r name; do [ -n "$name" ] && [ -f "checks/$name/run.sh" ] && checks+=("$name"); done \
-    < <(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD" -- checks 2>/dev/null | cut -d/ -f2 | sort -u)
-else
-  for f in checks/*/NIGHTLY; do [ -f "$f" ] && checks+=("$(basename "$(dirname "$f")")"); done
-fi
+picked=$(ci/pick_checks.sh whole) || harness_error=1
+checks=(); while IFS= read -r name; do [ -n "$name" ] && checks+=("$name"); done <<<"$picked"
 : >results/checks.tsv
 for name in "${checks[@]}"; do
   export RESULTS_DIR="$root/results/checks/$name"; mkdir -p "$RESULTS_DIR"
@@ -74,23 +69,10 @@ count() { grep -c "^$1"$'\t' "$all" || true; }
 } >results/summary.md
 cat results/summary.md
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat results/summary.md >>"$GITHUB_STEP_SUMMARY"
-# The same details in the job log, for a reader who cannot download the artifact.
-# Bounded per file. Workflow commands are switched off around the content, so that
-# nothing a scenario or an engine printed is taken as a command by the runner.
-show() { # FILE head|tail LINES
-  [ -s "$1" ] || return 0
-  local stop="qa-$$-$RANDOM$RANDOM"
-  echo "::group::${1#results/} ($(wc -l <"$1") lines)"
-  echo "::stop-commands::$stop"
-  "$2" -n "$3" "$1" | cut -c1-2000
-  echo "::$stop::"
-  echo "::endgroup::"
-}
+# The same details in the job log, bounded per file.
+. ci/show.sh
 while IFS= read -r -d '' f; do show "$f" head 80; done \
   < <(find results -path '*/logs/*.log' -not -path 'results/checks/*' -print0 2>/dev/null | sort -z)
 for f in results/cross/*.log results/reduced/*.sql results/reduce.txt; do show "$f" head 80; done
-for name in "${checks[@]}"; do
-  show "results/checks/$name/log.txt" tail 1500
-  for f in "results/checks/$name"/*.md "results/checks/$name"/*.tsv; do show "$f" head 1000; done
-done
+for name in "${checks[@]}"; do show_check "results/checks/$name"; done
 exit $harness_error

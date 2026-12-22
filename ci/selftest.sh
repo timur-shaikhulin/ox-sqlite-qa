@@ -129,5 +129,19 @@ grep -q "^DIFF"$'\t'"candidates/printf.sql$" "$T/r/results/all.tsv"; expect "sui
 grep -q "^SAME"$'\t'"corpus/kept/two.sql$" "$T/r/results/all.tsv";   expect "suite: corpus scenario is SAME" 0 $?
 [ "$(wc -l <"$T/r/results/reduced/printf.sql" 2>/dev/null)" = 1 ];  expect "suite: candidate was reduced" 0 $?
 
+# checks split over runners
+printf 'a # first\n\nb-2\n' >"$T/r/checks/demo/SHARDS"; export GITHUB_EVENT_NAME=
+[ "$("$T/r/ci/pick_checks.sh" shards | tr '\t\n' ':,')" = "demo:a,demo:b-2," ];    expect "shards: listed" 0 $?
+[ -z "$("$T/r/ci/pick_checks.sh" whole)" ];                                       expect "shards: not in the suite as well" 0 $?
+collect() { printf '' >"$T/r/results/checks.tsv"; EXPECTED=$'demo\ta\ndemo\tb-2' GITHUB_STEP_SUMMARY=/dev/null "$T/r/ci/collect_shards.sh" >/dev/null 2>&1; cut -f2 "$T/r/results/checks.tsv" | tr '\n' ' '; }
+printf 'echo "ran $SHARD"; exit 3\n' >"$T/r/checks/demo/run.sh"
+CHECK=demo SHARD=a OX_SQLITE3=$real "$T/r/ci/run_shard.sh" >"$T/shard.out" 2>&1; expect "shards: a failing one is recorded" 0 $?
+grep -q "ran a" "$T/shard.out";                                                   expect "shards: its log is in the job log" 0 $?
+[ "$(collect)" = "3 missing " ];                                                  expect "shards: a missing one counts as failed" 0 $?
+echo 0 >"$T/r/results/shards/demo@a"; echo 0 >"$T/r/results/shards/demo@b-2"
+[ "$(collect)" = "0 0 " ];                                                        expect "shards: all passed" 0 $?
+printf 'a\na\n' >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1; expect "shards: a double name is refused" 2 $?
+: >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1;     expect "shards: an empty list is refused" 2 $?
+
 echo; if [ $fails -eq 0 ]; then echo "SELFTEST: PASS"; else echo "SELFTEST: $fails FAILED"; fi
 exit $((fails > 0))
