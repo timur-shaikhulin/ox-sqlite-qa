@@ -5,6 +5,8 @@
 #   A file NAME.sql is paired with NAME.db as its seed if that exists.
 # Env:   JOBS (default: number of CPUs), plus everything diff_run.sh reads.
 # Out:   OUT_DIR/results.tsv (status<TAB>file), OUT_DIR/logs/*.log for non-SAME cases.
+#        A scenario that differs only by its time is run twice more with nothing beside it: DIFF
+#        if it is slow both times, else SAME, and its log stays (jobs side by side slow each other).
 # Exit:  0 all same, 1 at least one DIFF, 2 harness error, 3 only flaky cases besides SAME
 
 set -u
@@ -12,7 +14,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 1 ] && [ -d "$1" ] || { echo "usage: $0 DIR [OUT_DIR]" >&2; exit 2; }
 dir=$(realpath "$1")
 out=${2:-"$dir/.results-$(date +%Y%m%d-%H%M%S)"}
-mkdir -p "$out/logs"
+mkdir -p "$out/logs" "$out/alone/logs"
 out=$(realpath "$out")
 JOBS=${JOBS:-}; [ -n "$JOBS" ] || JOBS=$(nproc)
 
@@ -34,6 +36,23 @@ export -f one
 
 find "$dir" -type f -name '*.sql' -not -path '*/.results-*' -print0 | sort -z \
   | xargs -0 -r -I{} -P "$JOBS" bash -c 'one "$1" "$2" "$3"' _ {} "$out" "$here" >"$out/results.tsv"
+
+# only_slow LOG: the one difference is the time
+only_slow() { grep -q '^=== performance: ' "$1" && [ "$(grep -c '^=== ' "$1")" = 1 ]; }
+: >"$out/results.new"
+while IFS=$'\t' read -r st sql log; do
+  if [ "$st" = DIFF ] && only_slow "$log"; then
+    for again in 1 2; do
+      echo "--- run $again alone:" >>"$log"
+      line=$(one "$sql" "$out/alone" "$here"); st=${line%%$'\t'*}
+      cat "$out"/alone/logs/*.log >>"$log" 2>/dev/null; rm -f "$out"/alone/logs/*.log
+      [ "$st" = DIFF ] || break
+    done
+    if [ "$st" = SAME ]; then echo "not slow alone: SAME" >>"$log"; echo "slow only beside other jobs: $sql"; fi
+  fi
+  if [ "$st" = SAME ]; then printf 'SAME\t%s\n' "$sql"; else printf '%s\t%s\t%s\n' "$st" "$sql" "$log"; fi >>"$out/results.new"
+done <"$out/results.tsv"
+mv "$out/results.new" "$out/results.tsv"; rm -rf "$out/alone"
 
 total=$(wc -l <"$out/results.tsv")
 count() { grep -c "^$1"$'\t' "$out/results.tsv" || true; }
