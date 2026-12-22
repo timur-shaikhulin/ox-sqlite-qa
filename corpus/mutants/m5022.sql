@@ -1,0 +1,9 @@
+-- mutant 5022: ADD COLUMN of a BLOB column with a mistyped DEFAULT to a non-empty STRICT table must fail
+CREATE TABLE t(a INT) STRICT;
+INSERT INTO t VALUES(1);
+ALTER TABLE t ADD COLUMN b BLOB DEFAULT 'abc';
+ALTER TABLE t ADD COLUMN c BLOB DEFAULT 5;
+ALTER TABLE t ADD COLUMN d BLOB NOT NULL DEFAULT 1.5;
+SELECT sql FROM sqlite_schema WHERE name='t';
+SELECT * FROM t;
+PRAGMA integrity_check;

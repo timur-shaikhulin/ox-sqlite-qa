@@ -1,0 +1,16 @@
+-- mutant 5017: UPDATE of a parent PRIMARY KEY referenced without a column list must be checked and cascaded
+PRAGMA foreign_keys=ON;
+CREATE TABLE p(id INTEGER PRIMARY KEY, v);
+CREATE TABLE c(x REFERENCES p ON UPDATE CASCADE);
+INSERT INTO p VALUES(1,'one');
+INSERT INTO c VALUES(1);
+UPDATE p SET id=2;
+SELECT x FROM c;
+CREATE TABLE p2(k TEXT PRIMARY KEY, v);
+CREATE TABLE c2(x TEXT REFERENCES p2);
+INSERT INTO p2 VALUES('a',1);
+INSERT INTO c2 VALUES('a');
+UPDATE p2 SET k='b';
+SELECT k FROM p2;
+SELECT x FROM c2;
+PRAGMA foreign_key_check;

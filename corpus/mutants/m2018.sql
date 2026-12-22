@@ -1,0 +1,6 @@
+-- mutant 2018: 8388608 and -8388609 need 4 bytes in a record
+CREATE TABLE t(x INTEGER);
+INSERT INTO t VALUES(8388607),(8388608),(-8388608),(-8388609);
+SELECT x FROM t;
+SELECT x FROM t ORDER BY x;
+PRAGMA integrity_check;

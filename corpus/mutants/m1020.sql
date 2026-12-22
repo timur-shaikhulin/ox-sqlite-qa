@@ -1,0 +1,25 @@
+-- mutant 1020: the sub-record count must be reset at COMMIT/ROLLBACK, else a later ROLLBACK TO reads past the new in-memory sub-journal
+CREATE TABLE t(x INTEGER);
+INSERT INTO t VALUES(1);
+BEGIN;
+UPDATE t SET x=2;
+SAVEPOINT a;
+UPDATE t SET x=3;
+COMMIT;
+BEGIN;
+UPDATE t SET x=4;
+SAVEPOINT b;
+UPDATE t SET x=5;
+ROLLBACK TO b;
+SELECT x FROM t;
+ROLLBACK;
+SELECT x FROM t;
+BEGIN;
+UPDATE t SET x=6;
+SAVEPOINT c;
+UPDATE t SET x=7;
+ROLLBACK TO c;
+SELECT x FROM t;
+COMMIT;
+SELECT x FROM t;
+PRAGMA integrity_check;

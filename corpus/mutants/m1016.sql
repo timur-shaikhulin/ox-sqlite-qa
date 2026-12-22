@@ -1,0 +1,27 @@
+-- mutant 1016: ROLLBACK TO a nested savepoint must read the sub-journal from record offset iSubRec*(pageSize+4)
+CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT);
+INSERT INTO t VALUES(1,'o1'),(2,'o2'),(3,'o3');
+CREATE TABLE u(y TEXT);
+INSERT INTO u VALUES('u0');
+BEGIN;
+UPDATE t SET x='first';
+UPDATE u SET y='first';
+SAVEPOINT a;
+UPDATE t SET x='A';
+UPDATE u SET y='A';
+SAVEPOINT b;
+UPDATE t SET x='B';
+UPDATE u SET y='B';
+ROLLBACK TO b;
+SELECT id, x FROM t ORDER BY id;
+SELECT y FROM u;
+SAVEPOINT c;
+UPDATE t SET x='C';
+UPDATE u SET y='C';
+ROLLBACK TO c;
+SELECT id, x FROM t ORDER BY id;
+SELECT y FROM u;
+COMMIT;
+SELECT id, x FROM t ORDER BY id;
+SELECT y FROM u;
+PRAGMA integrity_check;
