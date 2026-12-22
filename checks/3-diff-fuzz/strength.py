@@ -60,10 +60,13 @@ def note(msg):
     log(msg)
 
 
+NO_KILL = ["bash", "-c", "trap '' XFSZ; exec \"$@\"", "bash"]   # as in drive.py
+
+
 def run(cmd, timeout, env=None, cwd=None, stdin=None):
     """(exit code or 'timeout', output). The whole process group is killed at the end."""
     with tempfile.TemporaryFile() as out:
-        p = subprocess.Popen(cmd, env=env, cwd=cwd, stdin=stdin or subprocess.DEVNULL, stdout=out,
+        p = subprocess.Popen(NO_KILL + cmd, env=env, cwd=cwd, stdin=stdin or subprocess.DEVNULL, stdout=out,
                              stderr=subprocess.STDOUT, start_new_session=True)
         try:
             rc = p.wait(timeout=max(1, timeout))

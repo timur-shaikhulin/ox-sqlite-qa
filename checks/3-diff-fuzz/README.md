@@ -41,10 +41,11 @@ In the results: `summary.md` (failures first, then counts per source and the clu
 ## Limits of a run
 
 Each shell run gets 20 s, and no file it writes may grow over 256 MiB (the disk is small and
-cases run in parallel). An engine that reaches the file limit is killed with exit code 153.
-A slow case, and one where only one engine hit a limit, is run again alone with a 2 GiB file
-limit before it counts, because the time until a kill is not a speed. When both engines are
-killed at the same point the case is compared up to there only.
+cases run in parallel). A write over the limit fails with an error, as on a full disk, and the
+case goes on. The engine must not be killed there (SIGXFSZ): Linux then writes a core dump of
+ox-sqlite's 4 GiB address space, which takes 10 s and looks like a slow statement.
+A slow case, and one where only one engine reports a failed write, is run again alone with a
+2 GiB file limit before it counts.
 
 ## Reading the result
 

@@ -116,6 +116,11 @@ class Drain(threading.Thread):
         return bytes(self.head) + mark + bytes(self.tail[extra:])
 
 
+# A write over the file limit fails with an error the engine reports (EFBIG) instead of killing it
+# (SIGXFSZ): the case goes on, and no core dump of ox-sqlite's address space is timed as slowness.
+NO_KILL = ["bash", "-c", "trap '' XFSZ; exec \"$@\"", "bash"]
+
+
 def run_group(cmd, timeout, env=None, cwd=None, stdin_path=None):
     """Run cmd in its own process group. Returns (rc or None on timeout, stdout, stderr).
 
@@ -123,7 +128,7 @@ def run_group(cmd, timeout, env=None, cwd=None, stdin_path=None):
     exhaust memory."""
     stdin = open(stdin_path, "rb") if stdin_path else subprocess.DEVNULL
     try:
-        p = subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        p = subprocess.Popen(NO_KILL + cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              env=env, cwd=cwd, start_new_session=True)
         readers = [Drain(p.stdout), Drain(p.stderr)]
         try:
@@ -385,8 +390,7 @@ def describe_slow(s):
 def roomy():
     """ROOMY_CAP instead of FILE_CAP for the children started inside. Only while nothing runs in parallel.
 
-    An engine that reaches the limit is killed (SIGXFSZ, exit code 153). When that happens to
-    both, the times to the kill say nothing about their speed, and nothing in the log shows it."""
+    A write over the limit fails (see NO_KILL), so a case that needs large files is judged with room."""
     soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
     cap = ROOMY_CAP if hard == resource.RLIM_INFINITY else min(hard, ROOMY_CAP)
     if soft != resource.RLIM_INFINITY and soft < cap:
@@ -397,9 +401,12 @@ def roomy():
         resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
 
 
+FILE_ERRORS = re.compile(r"disk I/O error \(778\)|database or disk is full")
+
+
 def hit_file_cap(result):
-    """One engine only was killed by the file limit (diff_run.sh shows exit codes that differ)."""
-    return any(l in ("+153", "-153") for l in parse_log(result.log).get("rc", []))
+    """One engine only reported a failed write, which the file limit can cause."""
+    return any(l[:1] in "+-" and FILE_ERRORS.search(l) for l in parse_log(result.log).get("err", []))
 
 
 def timed_out(result):
