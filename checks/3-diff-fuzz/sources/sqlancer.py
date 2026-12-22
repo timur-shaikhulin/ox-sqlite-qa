@@ -281,7 +281,8 @@ def nondeterministic(sig, case_has_now):
         kind, name = sig[n][1], sig[n][2]
         if kind != "word" or sig[n + 1][2] != "(":
             continue
-        if name in ("random", "randomblob"):
+        # (sqlite_compileoption_get: one option is the C compiler, and the two builds use two)
+        if name in ("random", "randomblob", "sqlite_compileoption_get"):
             return True
         if name not in DATE_FUNCTIONS or schema:
             continue

@@ -1,8 +1,8 @@
 {
-  "budget_s": 7200,
-  "reduce_budget_s": 1800,
+  "budget_s": 1200,
+  "reduce_budget_s": 400,
   "reduce_one_s": 300,
-  "round_s": 600,
+  "round_s": 150,
   "gen_timeout_s": 1200,
   "seed": 1000,
   "sources": [

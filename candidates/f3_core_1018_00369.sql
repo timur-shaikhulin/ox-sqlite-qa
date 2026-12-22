@@ -1,0 +1,46 @@
+.mode quote
+PRAGMA page_size=1024;
+CREATE TABLE t1(k NVARCHAR(100), a NVARCHAR(100), w CHARACTER(10) GENERATED ALWAYS AS (substr(CAST('+5' AS TEXT) || coalesce('q"r', a, '*'),1,200)) VIRTUAL CHECK (w NOT GLOB '*forbidden*')) ;
+INSERT INTO t1(k, a) WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 80) SELECT printf('%.*c', 0 + n % 150, 'b'), printf('%.*c', 0 + n % 39, 'b') FROM c;
+INSERT INTO t1(k, a) VALUES ('123', '-0'), (76, '%é '), (NULL, '9223372036854775808') ON CONFLICT DO UPDATE SET a = substr(substr(replace(substr(printf('%-10.3s|', NULL),1,200), 'bc', '中'),1,7), 1, 300), k = excluded.k;
+SELECT * FROM (SELECT q1.k AS r1, q1.w AS r2, cume_dist() OVER (PARTITION BY q1.w, q1.k) AS r3 FROM t1 AS q1) ORDER BY 1, 2, 3 ASC, quote(r1), quote(r2), quote(r3) LIMIT 20 OFFSET 9;
+SELECT * FROM (SELECT q3.k AS r1, q3.k AS r2, lead(q2.a) OVER (ORDER BY q2.a ROWS BETWEEN UNBOUNDED PRECEDING AND 100 FOLLOWING EXCLUDE TIES) AS r3, dense_rank() OVER (ORDER BY q2.k DESC NULLS FIRST, q3.k RANGE UNBOUNDED PRECEDING) AS r4 FROM t1 AS q2 LEFT JOIN (SELECT q4.k FROM t1 AS q4 WHERE (NOT (((q4.a, q4.a) > ('1e999', 113)))) ORDER BY quote(q4.k), quote(q4.a), quote(q4.w) LIMIT 30) AS q3 ON q2.a = q3.k) ORDER BY 1, 4, 2 DESC, 3, quote(r1), quote(r2), quote(r3), quote(r4) LIMIT 60;
+WITH RECURSIVE c(n, s) AS (SELECT 1, 'straße' UNION ALL SELECT n+1, substr(s || char(97+n%26),1,30) FROM c WHERE n < 5) SELECT * FROM (SELECT count(*) AS r1, total(n) AS r2 FROM c) ORDER BY 2 DESC, 1, quote(r1), quote(r2) LIMIT 60;
+UPDATE t1 SET (a, k) = (substr(nullif('%1bAc', t1.a) COLLATE RTRIM, 1, 300), substr('é%2%2', 1, 300)) WHERE (a COLLATE NOCASE NOT GLOB '*é*');
+VACUUM;
+EXPLAIN QUERY PLAN WITH RECURSIVE c(n, s) AS (SELECT 6, 0 UNION SELECT (n*7+2) % 101, 0 FROM c LIMIT 24) SELECT * FROM (SELECT n AS r1, sum(n) OVER (ORDER BY n RANGE BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING EXCLUDE NO OTHERS) AS r2 FROM c) ORDER BY 2, 1, quote(r1), quote(r2) LIMIT -1 OFFSET 1;
+SELECT unistr('\U0001F600x'), ifnull(substr(replace(likely('0Céa2_'), 'bc', 'a'),1,40), ifnull('?', substring('퟿', 1, -1))), (typeof(ifnull(2149.0, 123456789.123456789)) IS TRUE);
+.schema
+SELECT * FROM (SELECT q5.a AS r1, q6.k AS r2, lag(q6.a) OVER w AS r3, last_value(q5.w) OVER w AS r4, group_concat(substr(q5.k,1,8), ',') OVER (ORDER BY q6.w, q6.a DESC GROUPS BETWEEN CURRENT ROW AND 0 FOLLOWING) AS r5 FROM t1 AS q5 NOT INDEXED LEFT JOIN t1 AS q6 USING (k, w) WINDOW w AS (PARTITION BY q6.w ORDER BY q6.w COLLATE nocase, q5.w DESC GROUPS BETWEEN 3 FOLLOWING AND UNBOUNDED FOLLOWING)) ORDER BY 3, 5, 4, 1 COLLATE rtrim DESC, 2 COLLATE nocase, quote(r1), quote(r2), quote(r3), quote(r4), quote(r5) LIMIT -1 OFFSET 2;
+UPDATE t1 SET a = ' ', k = substr(subtype((k > NULL)), 1, 300) WHERE k BETWEEN -2 AND 5 AND a < '+5';
+SELECT * FROM (SELECT q7.k AS r1, (instr(q7.k, q7.a)) % 4 AS r2, max(q7.w ORDER BY q7.w DESC, quote(q7.w)) AS r3, json(jsonb_group_object(substr(q7.w,1,8), substr(q7.a,1,20)) FILTER (WHERE q7.w IS NOT NULL AND q7.w <> 'é')) AS r4 FROM (SELECT q8.k, q8.w, q8.a FROM t1 AS q8 WHERE (q8.k > q8.w) ORDER BY quote(q8.k), quote(q8.a), quote(q8.w) LIMIT 30) AS q7 WHERE q7.k IS NULL AND q7.w >= '.5' GROUP BY q7.k, (instr(q7.k, q7.a)) % 4) ORDER BY 4, 3 NULLS FIRST, 2, 1, quote(r1), quote(r2), quote(r3), quote(r4) LIMIT 60;
+UPDATE t1 SET a = substr('x,y', 1, 300), k = substr(substr(substr(replace(t1.a, 'é', '中'),1,40) || ('{"a":{"a":6},"b":{"é":null},"c":["2024-01-01",null]}' ->> 'c'),1,40), 1, 300) FROM (SELECT * FROM t1 AS q0 ORDER BY quote(q0.k), quote(q0.a), quote(q0.w) LIMIT 20) AS q9 WHERE t1.k < t1.w;
+SELECT zeroblob(23);
+PRAGMA synchronous=OFF;
+UPDATE t1 SET a = '' WHERE (140737488355327 NOT IN (SELECT q10.k FROM t1 AS q10 WHERE q10.w = t1.w));
+CREATE TEMP TABLE tt2(id VARCHAR(20) PRIMARY KEY, "a b" FLOAT, y REAL NOT NULL CHECK (y IS NOT -9e999), "é" DATETIME, d, v FLOAT NOT NULL DEFAULT -1.5) WITHOUT ROWID;
+INSERT INTO tt2(id, "a b", y, v) VALUES ('k0001', NULL, 1.0e-10, 0.0), ('k0002', 30, 4294967296, 9223372036854775807.0), ('k0003', 9223372036854775807.0, -1161.5, 72), ('K0004', 9e999, -2.857142857142857, -9e999), ('k0005', -0.0, 142.0, -18.0), ('k0006', 341.0, 104, 314.0), ('K0007', 115, -115.25, 35), ('K0008', 123456789.123456789, 2147483647, 40), ('k0009', 5, -136.57142857142858, -0.0);
+INSERT INTO tt2("a b", d, "é", y, id, v) VALUES (-29.5, CAST('abc' AS BLOB), CAST('.5' AS BLOB), -225.5, 'k0010', 4503599627370497.5), (9e999, 1e16, 90, 1.5e300, 'k0011', -9223372036854775808.0), (123456789.123456789, 81, 3, -30.5, 'k0012', 1.0), (-559.0, ' 34 ', 116, 51, 'K0013', 19);
+DELETE FROM tt2 WHERE id IN (SELECT id FROM tt2 ORDER BY quote(id) LIMIT 9);
+WITH w1 AS NOT MATERIALIZED (SELECT q11.k AS r1, CAST(q11.a AS BLOB) AS r2 FROM t1 AS q11 WHERE (q11.k GLOB '*é*')) SELECT * FROM (SELECT r1, r2 FROM w1 WHERE r1 IN (SELECT r2 FROM w1)) ORDER BY 1 DESC, 2 COLLATE nocase NULLS FIRST, quote(r1), quote(r2) LIMIT 60;
+.open test.db
+VACUUM INTO 'copy3.db';
+ATTACH 'aux1.db' AS aux;
+CREATE TABLE aux.u4(k1 INT, k2 TEXT COLLATE BINARY, x INTEGER, a REAL DEFAULT -1.5, w COLLATE RTRIM AS (unlikely((k1 >> -1))) STORED, "order" UNSIGNED BIG INT, y TEXT GENERATED ALWAYS AS (rtrim(k2, 'a')), PRIMARY KEY(k1 DESC, k2 DESC), CHECK (coalesce(length(a), 0) + coalesce(length("order"), 0) < 4000)) WITHOUT ROWID;
+INSERT OR IGNORE INTO aux.u4(k1, k2, x, a, "order") VALUES (1, 'k0001', 96, -1e308, -12), (1, 'k0002', 89, -100, 0xffffffffffffffff), (2, 'k0003', -5, -21.5, 13) RETURNING + json_array_length('1');
+INSERT INTO aux.u4(x, k2, k1, a, "order") VALUES (140737488355328, 'k0004', 4, -7.66, 29), (46, 'k0005', 5, NULL, 5), (17, 'k0006', 6, 112.4, 52), ('5.0', 'k0007', 0, 61, 98);
+SELECT substr(format('%w', unixepoch('0000-01-01', 'subsec'), unixepoch('9999-12-31 23:59:59', 'subsec')),1,200) AS r1, x'7f' AS r2, q12.x AS r3, q13.x AS r4 FROM aux.u4 AS q12 RIGHT JOIN aux.u4 AS q13 ON q12.y <> q13.y AND (q12.k2 >= q12.k2) JOIN aux.u4 AS q14 ON q13.w = q14.w AND (((q12.k1 NOT LIKE '%c') OR ((q14.w, 'abc') < (q13.w, q13.k1)))) WHERE q14."order" >= 119 ORDER BY q13.a ASC NULLS LAST, q14.w, quote(r1), quote(r2), quote(r3), quote(r4) LIMIT 60;
+SELECT * FROM (SELECT DISTINCT (((q17.a <> q17.w) OR (q17.k NOT LIKE '%中%'))) AS r1, substr(hex(1.5e300),1,200) AS r2 FROM aux.u4 AS q15 FULL OUTER JOIN aux.u4 AS q16 ON q15."order" = q16."order" AND (q15."order" > 100) JOIN (SELECT * FROM t1 AS q18 ORDER BY quote(q18.k), quote(q18.a), quote(q18.w) LIMIT 24) AS q17 ON q16.w = q17.w WHERE (q17.w BETWEEN char(65533, 55296) AND ltrim(q15.y, 'abc '))) ORDER BY 1, 2 DESC, quote(r1), quote(r2) LIMIT 60;
+SELECT * FROM (SELECT (NULL) % 4 AS r1, q20.w AS r2, json_group_array(q20."order") FILTER (WHERE ((((q20."order" OR q20.k1)) AND (q20."order" != q20.k1)))) AS r3, count(q20.x) AS r4, sum(q20.x + 0.5) FILTER (WHERE ((q20.k1, q19.w) <> (q20.x, q19.k))) AS r5 FROM t1 AS q19 JOIN aux.u4 AS q20 ON q19.w IS q20.k2 GROUP BY (NULL) % 4, q20.w) ORDER BY 1, 4, 2 ASC, 3 DESC, 5, quote(r1), quote(r2), quote(r3), quote(r4), quote(r5) LIMIT 60;
+CREATE TABLE t5(id CLOB COLLATE NOCASE PRIMARY KEY, val BLOB NOT NULL, e REAL, tag BLOB) WITHOUT ROWID;
+INSERT INTO t5(id, val, e, tag) WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n < 300) SELECT printf('k%04d', (1 + (n*37)%211)), jsonb_object('a', n % 50, 'b', jsonb_array(n, printf('s%d', n % 3)), 'c', n * 0.5), n * 0.25, CASE n % 5 WHEN 0 THEN n WHEN 1 THEN n * 0.5 WHEN 2 THEN 't' || (n % 3) WHEN 3 THEN x'00ff' ELSE NULL END FROM c;
+PRAGMA integrity_check;
+SELECT * FROM t1 ORDER BY quote(k), quote(a), quote(w) LIMIT 120;
+SELECT count(*) FROM t1;
+SELECT * FROM aux.u4 ORDER BY quote(k1), quote(k2), quote(x), quote(a), quote(w), quote("order"), quote(y) LIMIT 120;
+SELECT count(*) FROM aux.u4;
+SELECT * FROM t5 ORDER BY quote(id), quote(val), quote(e), quote(tag) LIMIT 120;
+SELECT count(*) FROM t5;
+SELECT type, name, tbl_name, rootpage, sql FROM sqlite_schema ORDER BY type, name;
+PRAGMA page_count;
+PRAGMA freelist_count;

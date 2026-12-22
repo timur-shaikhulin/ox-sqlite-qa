@@ -647,8 +647,10 @@ class Gen:
             agg = self.pick(["max(%s)", "min(%s)", "count(%s)", "count(*)", "total(%s)",
                              "group_concat(substr(%s,1,6), ',' ORDER BY quote(%s))"])
             return "(SELECT %s FROM %s AS %s%s)" % (agg.replace("%s", col), t.ref(), a, where)
-        return "(SELECT %s FROM %s AS %s%s ORDER BY %s%s, quote(%s) LIMIT 1)" % (
-            col, t.ref(), a, where, col, self.pick(["", " DESC"]), col)
+        # (only the first row counts, also with a larger LIMIT)
+        return "(SELECT %s FROM %s AS %s%s ORDER BY %s%s, quote(%s) LIMIT %s)" % (
+            col, t.ref(), a, where, col, self.pick(["", " DESC"]), col,
+            self.pick(["1", "1", "2", "5", "1 OFFSET 1", "2 OFFSET 2"]))
 
     # ------------------------------------------------------------------ queries
 

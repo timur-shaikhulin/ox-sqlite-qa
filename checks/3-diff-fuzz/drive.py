@@ -630,7 +630,12 @@ def signature(case, result, shells=None, known=(), source=""):
             ("recursive", r"(?i)\brecursive\b"), ("trigger", r"(?i)\btrigger\b"), ("vacuum", r"(?i)\bvacuum\b"),
             ("window", r"(?i)\bover\s*\("), ("join", r"(?i)\bjoin\b"), ("wal", r"(?i)\bwal\b"))
                  if re.search(rx, case_text)]
-        return "perf only, %s cases with %s%s" % (source, "+".join(names) or "other", tag), kinds, None
+        # In a small case the functions tell slow statements apart; a large one calls too many.
+        called = functions_of(case_text) if statement_lines(case_text) <= 10 else []
+        what = "+".join(names) or "other"
+        if called:
+            what += " fn=" + ",".join(called[:5])
+        return "perf only, %s cases with %s%s" % (source, what, tag), kinds, None
     if timed_out(result) == "both":
         return "time limit hit by both, what was written by then differs: %s%s" % (",".join(kinds), tag), kinds, None
     parts = ["diff=%s" % ",".join(kinds), "stmt=%s" % stmt]
