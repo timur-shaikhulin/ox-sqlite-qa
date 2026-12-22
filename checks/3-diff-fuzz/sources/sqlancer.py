@@ -9,7 +9,7 @@ Downloads the SQLancer 2.0.0 release and its libraries from Maven Central
 logs into cases: one database that SQLancer built and queried is one case.
 SQLancer's verdicts are not used.
 
-Needs Java 11 or later on PATH and access to repo1.maven.org. SQLANCER_CACHE, if
+Needs Java 11 or later on PATH and access to repo1.maven.org or its Google mirror. SQLANCER_CACHE, if
 set, is a folder where the downloaded jars are kept between calls.
 
 The oracles other than FUZZER do not say which of their SELECTs worked, and many
@@ -48,10 +48,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zlib
 
-MAVEN = "https://repo1.maven.org/maven2/"
+# Maven Central and Google's mirror of it; every jar is checked against its hash.
+MAVEN = ("https://repo1.maven.org/maven2/",
+         "https://maven-central.storage-download.googleapis.com/maven2/")
 # sqlancer-2.0.0.jar and the Class-Path of its manifest.
 JARS = """
 com/sqlancer/sqlancer/2.0.0/sqlancer-2.0.0.jar 777713c91d043dbbb5a339f8d3a55dc07fd2be7a3fc1b36432829de1595ddec9
@@ -125,9 +128,12 @@ def fetch_jars(folder):
         if os.path.isfile(path) and sha256(path) == want:
             continue
         error = None
-        for _ in range(3):
+        for attempt in range(8):  # (Maven Central answers 429 when it is asked too often)
+            if attempt > 1:
+                time.sleep(min(60, 5 * attempt))
+            base = MAVEN[attempt % len(MAVEN)]
             try:
-                request = urllib.request.Request(MAVEN + name, headers={"User-Agent": "diff-fuzz"})
+                request = urllib.request.Request(base + name, headers={"User-Agent": "diff-fuzz"})
                 part = "%s.%d" % (path, os.getpid())
                 with urllib.request.urlopen(request, timeout=120) as r, open(part, "wb") as f:
                     shutil.copyfileobj(r, f)
@@ -142,7 +148,7 @@ def fetch_jars(folder):
             except OSError as e:
                 error = str(e)
         if error:
-            raise SourceError("cannot download %s%s: %s" % (MAVEN, name, error))
+            raise SourceError("cannot download %s%s: %s" % (base, name, error))
     return paths
 
 

@@ -1,6 +1,6 @@
 {
-  "budget_s": 1200,
-  "reduce_budget_s": 400,
+  "budget_s": 600,
+  "reduce_budget_s": 200,
   "reduce_one_s": 300,
   "round_s": 150,
   "gen_timeout_s": 1200,

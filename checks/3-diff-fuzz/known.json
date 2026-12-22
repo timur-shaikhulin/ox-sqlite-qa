@@ -6,6 +6,7 @@
    "only": {"out": ["-[1-9][0-9]*", "\\+0"]},
    "paired": ["out"],
    "without": "(?i)^\\s*pragma\\s+(\\w+\\.)?mmap_size\\b[^;]*;?\\s*(--.*)?$"},
+  {"issue": 49, "pattern": "(?i)\\bpage_size\\s*=\\s*16384", "also": ["(?i)zeroblob\\s*\\(\\s*1[0-9]{8}\\b", "(?m)^\\+(Parse|Runtime) error near line [0-9]+: out of memory \\(7\\)$"]},
   {"issue": 26,
    "kinds": ["rc", "out", "err"],
    "pattern": "(?i)\\bzeroblob\\s*\\(\\s*[0-9]{7,}",
@@ -33,5 +34,7 @@
    "at_least": 20},
   {"issue": 31, "kinds": ["files"], "pattern": "(?i)\\bvfs=unix\\b", "also": ["(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^\\+[0-9a-f]{64}  \\./.+-shm$"], "only": {"files": ["\\+[0-9a-f]{64}  \\./.+-(wal|shm)"]}, "max_changed": 2},
   {"issue": 48, "kinds": ["out", "files"], "pattern": "(?i)\\batanh\\s*\\(", "without": "(?i)\\batanh\\s*\\("},
-  {"issue": 51, "kinds": ["perf"], "pattern": "%[-0-9.]*[0-9]{9}[-0-9.]*c"}
+  {"issue": 51, "kinds": ["perf"], "pattern": "%[-0-9.]*[0-9]{9}[-0-9.]*c"},
+  {"issue": 47, "kinds": ["perf"], "pattern": "(?i)\\bjson_pretty\\s*\\("},
+  {"issue": 50, "kinds": ["perf"], "pattern": "(?i):p0001,\\s*:p0002|'true,false,null,'"}
 ]
