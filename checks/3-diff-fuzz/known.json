@@ -40,5 +40,6 @@
   {"issue": 65, "pattern": "(?i)\\bmode=ro\\b", "also": ["(?i)locking_mode\\s*=\\s*'?exclusive", "(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^-Runtime error near line [0-9]+: disk I/O error \\(3850\\)$"]},
   {"issue": 50, "kinds": ["rc", "out"], "pattern": "'true,false,null,'", "also": ["(?m)^\\+124$"]},
   {"issue": 65, "kinds": ["files"], "pattern": "(?i)\\bmode=ro\\b", "also": ["(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  \\S+-wal$"]},
-  {"issue": 26, "kinds": ["err"], "pattern": "(?i)printf\\s*\\(\\s*'%-?[0-9]*\\.[0-9]{9,}", "also": ["(?i)encoding\\s*=\\s*'?utf-?16"], "only": {"err": ["-(Parse|Runtime) error near line [0-9]+: string or blob too big \\(18\\)", "\\+(Parse|Runtime) error near line [0-9]+: out of memory \\(7\\)"]}, "paired": ["err"]}
+  {"issue": 26, "kinds": ["err"], "pattern": "(?i)printf\\s*\\(\\s*'%-?[0-9]*\\.[0-9]{9,}", "also": ["(?i)encoding\\s*=\\s*'?utf-?16"], "only": {"err": ["-(Parse|Runtime) error near line [0-9]+: string or blob too big \\(18\\)", "\\+(Parse|Runtime) error near line [0-9]+: out of memory \\(7\\)"]}, "paired": ["err"]},
+  {"issue": 26, "kinds": ["rc", "out", "err"], "pattern": "(?i)printf\\s*\\(\\s*'%-?[0-9]*\\.[0-9]{9,}", "also": ["(?m)^\\+(Parse|Runtime) error near line [0-9]+: out of memory \\(7\\)$"], "only": {"rc": ["-0", "\\+1"], "out": ["-[0-9|]+"], "err": ["\\+(Parse|Runtime) error near line [0-9]+: out of memory \\(7\\)"]}}
 ]
