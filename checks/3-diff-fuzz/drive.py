@@ -559,6 +559,31 @@ def echo_divergence(case, seed, shells, timeout=TIMEOUT):
     return seen or None
 
 
+def everything(shell, case, seed, timeout=TIMEOUT):
+    """What one run of a case leaves: exit code, stdout, stderr and the files, whole."""
+    with tempfile.TemporaryDirectory() as d:
+        if seed:
+            shutil.copyfile(seed, os.path.join(d, "test.db"))
+        rc, out, err = run_group(["timeout", str(timeout), shell, "-batch", "test.db"], timeout + 30, cwd=d,
+                                 stdin_path=case)
+        files = []
+        for base, _, names in os.walk(d):
+            for n in names:
+                path = os.path.join(base, n)
+                with open(path, "rb") as f:
+                    files.append((os.path.relpath(path, d), hashlib.sha256(f.read()).hexdigest()))
+    return rc, out, err, tuple(sorted(files))
+
+
+def original_varies(case, seed, shells, runs=20):
+    """True if the original gives several results for the case, and each result of ox-sqlite is one of them.
+
+    diff_run.sh runs the original only twice: a result that changes from run to run can pass
+    as a difference. An ox-sqlite result that the original never gave stays a difference."""
+    orig = {everything(shells["orig"], case, seed) for _ in range(runs)}
+    return len(orig) > 1 and {everything(shells["ox"], case, seed) for _ in range(5)} <= orig
+
+
 def byte_detail(case, seed, shells, timeout=TIMEOUT):
     """Where stdout and the database files of the two engines first differ, printably.
 
@@ -1189,6 +1214,15 @@ class Fuzzer:
             return run_diff(part, seed, self.shells, perf_ratio=NO_PERF).status == "SAME"
 
     def label(self, c):
+        """The label by known.json; a case that would be new is first checked for an unstable original."""
+        found = self.label_known(c)
+        rep = c["rep"]
+        if found in ("NEW", "unreduced") and rep["kinds"] != ["perf"] and rep["result"].secs < 5 \
+                and original_varies(rep["case"], rep["result"].seed, self.shells):
+            return "original varies"
+        return found
+
+    def label_known(self, c):
         """'known #N' only if the found case and its reduced form both match issue N."""
         rep = c["rep"]
         seed = rep["result"].seed

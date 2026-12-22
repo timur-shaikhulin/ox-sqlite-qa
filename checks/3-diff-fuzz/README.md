@@ -4,8 +4,9 @@
 skill's `diff_run.sh` (unchanged: stdout, stderr, exit code, every file's hash, time),
 sorts the differences by cause and shrinks one case of each cause.
 
-Then `strength.py` runs the same sources against mutants of check 1. About 3 hours together
-(`plan.json` and `strength.json` hold the budgets). The result is not clean, and `run.sh`
+Then `strength.py` runs the same sources against mutants of check 1. In CI the work is split over
+nine runners (`SHARDS`): one or two for each source, three for the mutants. On one machine it takes
+about 3 hours (`plan.json` and `strength.json` hold the budgets). The result is not clean, and `run.sh`
 exits non-zero, if a harness failure is listed: a source that fails to generate, runs no
 case, is partly blind (its `fail_on` in `plan.json`), is mostly flaky or failing, or a case
 the harness could not judge.
@@ -53,6 +54,9 @@ A slow case, and one where only one engine reports a failed write, is run again 
   returns the C compiler, and the two shells are built with different ones.
 * `known.json` only labels. A labelled difference is still compared, counted and listed.
   Add an entry with each new issue, because `mutate` starts from its regression scenario.
+* A cluster labelled `original varies` is no difference: the original gave several results for the
+  case in 20 runs, and every result of ox-sqlite is one of them. Seen on damaged files, where
+  `diff_run.sh`, which runs the original twice, can miss it.
 * Planted bugs the sources do not catch: 2010 (WAL rollback after a cache spill) and 4007 (a cut
   `sqlite3_snprintf`). The scenarios of `corpus/mutants/` catch both in every CI run.
 * The next run should use another `seed` in `plan.json`; the same seed gives the same cases.
