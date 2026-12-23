@@ -67,8 +67,8 @@ count() { grep -c "^$1"$'\t' "$all" || true; }
   if grep -vq "^SAME" "$all"; then echo '```'; grep -v "^SAME" "$all" | head -n 100; echo '```'; fi
   if [ -s results/checks.tsv ]; then echo; echo "| check script | exit code |"; echo "|---|---|"; sed 's/^/| /; s/\t/ | /; s/$/ |/' results/checks.tsv; fi
 } >results/summary.md
-cat results/summary.md
-[ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat results/summary.md >>"$GITHUB_STEP_SUMMARY"
+cat results/summary.md; cat results/checks/6-variant-hunt-2/log.txt
+[ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat results/summary.md; cat results/checks/6-variant-hunt-2/log.txt >>"$GITHUB_STEP_SUMMARY"
 # The same details in the job log, bounded per file.
 . ci/show.sh
 while IFS= read -r -d '' f; do show "$f" head 80; done \

@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$RESULTS_DIR"
 out=$(cd "$RESULTS_DIR" && pwd)
 fail=0
-for part in api speed tz; do
+for part in speed; do # (this branch: the speed part only, its times shown)
   case $part in api) limit=600 ;; speed) limit=1200 ;; *) limit=500 ;; esac
   mkdir -p "$out/$part"
   echo "=== $part"
@@ -22,7 +22,7 @@ for part in api speed tz; do
   if [ -s "$out/$part/$part.tsv" ]; then
     cp "$out/$part/$part.tsv" "$out/$part.tsv"
     cut -f1 "$out/$part.tsv" | sort | uniq -c
-    grep -E '^(DIFF|FLAKY)' "$out/$part.tsv" | cut -c1-600
+    cut -c1-600 "$out/$part.tsv"
   fi
   if [ -f "$out/$part/skipped.txt" ]; then cat "$out/$part/skipped.txt"; fi
   if [ $rc -ne 0 ] || [ ! -s "$out/$part/$part.tsv" ]; then
@@ -31,4 +31,5 @@ for part in api speed tz; do
     tail -n 120 "$out/$part/part.log"
   fi
 done
+cat "$out/speed/info.txt"
 exit $fail
