@@ -22,86 +22,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  selftest:
-    name: Harness self-test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3 >/dev/null
-      - run: ci/selftest.sh
-
-  # Builds the shells once (the other jobs take them from the cache), fixes the ox-sqlite commit
-  # for all of them, and lists the shards: one runner for each line of checks/NAME/SHARDS.
-  plan:
-    name: Plan
-    # Secrets are never given to pull requests from forks, so those stop here.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    outputs:
-      ox_commit: ${{ steps.ox.outputs.commit }}
-      shards: ${{ steps.shards.outputs.matrix }}
-      expected: ${{ steps.shards.outputs.expected }}
-    env:
-      OX_SQLITE_REF: ${{ inputs.ox_ref || 'main' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: shards
-        run: |
-          list=$(ci/pick_checks.sh shards)
-          { echo "expected<<END_OF_LIST"; echo "$list"; echo "END_OF_LIST"; } >>"$GITHUB_OUTPUT"
-          echo "matrix=$(jq -Rnc '[inputs | select(. != "") | split("\t") | {check: .[0], shard: .[1]}]' <<<"$list")" >>"$GITHUB_OUTPUT"
-      - uses: ./.github/actions/build-shells
-        with:
-          ox-repo: ${{ vars.OX_SQLITE_REPO }}
-          ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
-      - id: ox
-        run: echo "commit=$(git -C build/ox-src rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-
-  suite:
-    name: Suite
-    needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    env:
-      OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
-      OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
-      OX_SQLITE_REF: ${{ needs.plan.outputs.ox_commit }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/build-shells
-        with:
-          ox-repo: ${{ vars.OX_SQLITE_REPO }}
-          ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
-      - run: ci/run_suite.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: part-suite
-          path: results
-          overwrite: true
-          if-no-files-found: ignore
-          retention-days: 7
-
-  shard:
-    name: ${{ matrix.check }} (${{ matrix.shard }})
-    needs: plan
-    if: needs.plan.outputs.shards != '[]'
+  probe:
+    name: probe ${{ matrix.mode }} ${{ matrix.copy }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.shards) }}
+        mode: [plain, capped]
+        copy: [1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 100
     env:
       OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
-      OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
-      OX_SQLITE_REF: ${{ needs.plan.outputs.ox_commit }}
+      OX_SQLITE_REF: 6e3a8056fc7d1096e1135dd9be5f4608246e4fab
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,95 +42,158 @@ jobs:
         with:
           ox-repo: ${{ vars.OX_SQLITE_REPO }}
           ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
-      - run: ci/run_shard.sh
-        env:
-          CHECK: ${{ matrix.check }}
-          SHARD: ${{ matrix.shard }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: part-shard-${{ matrix.check }}@${{ matrix.shard }}
-          path: results
-          overwrite: true
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # One artifact "results" as before. A shard that left no result counts as failed.
-  collect:
-    name: Results
-    needs: [plan, suite, shard]
-    if: ${{ !cancelled() && needs.suite.result == 'success' }}
+      - run: ci/probe.sh start ${{ matrix.mode }}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-01", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-02", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-03", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-04", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-05", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-06", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-07", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-08", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-09", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-10", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-11", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-12", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-13", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-14", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-15", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-16", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-17", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-18", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-19", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-20", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-21", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-22", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-23", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-24", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-25", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-26", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-27", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-28", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-29", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-30", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-31", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-32", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-33", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-34", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-35", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-36", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-37", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-38", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-39", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-40", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-41", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-42", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-43", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-44", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-45", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-46", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-47", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-48", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-49", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-50", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-51", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-52", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-53", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-54", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-55", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-56", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-57", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-58", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-59", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-60", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-61", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-62", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-63", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-64", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-65", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-66", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-67", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-68", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-69", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "!cancelled()", run: ci/probe.sh wait}
+      - {if: "!cancelled()", uses: actions/upload-artifact@v4, with: {name: "probe-${{ matrix.mode }}-${{ matrix.copy }}-70", path: probe, if-no-files-found: ignore, retention-days: 3}}
+      - {if: "always()", run: ci/probe.sh show probe}
+  report:
+    name: Report
+    needs: probe
+    if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
     steps:
-      # A shard that died left nothing now, but an earlier attempt of this run may have left a result.
-      - name: Every shard ran to its end in this attempt
-        run: '[ "$SHARDS" = "[]" ] && [ "$RESULT" = skipped ] || [ "$RESULT" = success ]'
-        env:
-          SHARDS: ${{ needs.plan.outputs.shards }}
-          RESULT: ${{ needs.shard.result }}
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with:
-          pattern: part-*
-          path: results
-          merge-multiple: true
-      - run: ci/collect_shards.sh
-        env:
-          EXPECTED: ${{ needs.plan.outputs.expected }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: results
-          path: results
-          retention-days: 30
-
-  merge-gate:
-    name: Merge gate
-    # Always: GitHub takes a skipped required check as passed. Its first step looks at the other jobs.
-    if: ${{ always() && github.event_name == 'pull_request' }}
-    needs: [selftest, collect]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - name: Every job before this one passed
-        run: '[ "${{ needs.selftest.result }} ${{ needs.collect.result }}" = "success success" ]'
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: results
-          path: results
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BUG_REPO: ${{ vars.OX_SQLITE_REPO }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: ci/merge_gate.sh
-
-  # Outside pull requests: is every difference a known bug? A release of ox-sqlite looks for
-  # this job by its name (its commit) and does not merge without it.
-  verdict:
-    name: Checked ${{ needs.plan.outputs.ox_commit }}
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.selftest.result == 'success' && needs.collect.result == 'success' }}
-    needs: [selftest, plan, collect]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: results
-          path: results
-      - env:
-          GH_TOKEN: ${{ secrets.BUG_TOKEN || github.token }}
-          BUG_REPO: ${{ vars.OX_SQLITE_REPO }}
-          OX_COMMIT: ${{ needs.plan.outputs.ox_commit }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          # (an issue is closed or reopened by what ox-sqlite's main does, never by another commit)
-          CHANGE_ISSUES: ${{ secrets.BUG_TOKEN && github.ref == 'refs/heads/main' && !inputs.ox_ref && '1' || '0' }}
-        run: ci/verdict.sh
+        with: {pattern: probe-*, path: all}
+      - run: |
+          for m in plain capped; do for c in 1 2 3; do
+            d=$(ls -d all/probe-$m-$c-* | tail -1); echo "######## $m $c: $d"; ci/probe.sh show "$d"
+          done; done
