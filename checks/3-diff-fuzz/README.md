@@ -49,10 +49,14 @@ A slow case, and one where only one engine reports a failed write, is run again 
 2 GiB file limit before it counts.
 
 Memory: a shell gets at most 6 GiB of address space, and of the cases that name a value of
-1,000,000 bytes or more only two run at once. No case is left out for it. ox-sqlite never uses
-more than 4 GiB, so the limit stops only the original, which has none: `mutate` can turn a
-scenario of 2.5 GB into one of 250 GB. Before the limit, runners of `mutate` stopped answering in
-three of five tries. The end of the log names the largest process.
+1,000,000 bytes or more only two run at once. ox-sqlite never uses more than 4 GiB, so the limit
+stops only the original, which has none: `mutate` can turn a scenario of 2.5 GB into one of 250 GB.
+The sanitizer build reserves terabytes of address space, so it limits itself to 6 GiB of real memory.
+When less than 4 GiB is left on the machine, the largest process of the fuzzer is killed and its
+case runs again alone. No case is left out: a comparison that is killed alone too counts as a
+harness failure, and a sanitizer run is listed as "not judged". The log has a line for each of these steps, and at its end the least memory that was left.
+Before this, the runners of `mutate` died, and their logs with them. In six runs of the same shard,
+the three without a limit for the sanitizer build died and the three in an 11 GB memory cgroup did not.
 
 ## Reading the result
 

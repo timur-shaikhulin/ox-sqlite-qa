@@ -62,6 +62,7 @@ FILE_CAP = 256 << 20    # no file (a shell's output, a database) may grow larger
 ROOMY_CAP = 2 << 30     # the same limit while one case runs alone (reruns and reduction of slow cases)
 MEMORY_CAP_KB = 6 << 20 # address space of a shell; the runners have 16 GB for everything
 HEAVY_AT_ONCE = 2       # cases with very large values that run at the same time
+LOW_MEMORY_MB = 4096    # less than this left on the machine: the largest process is killed
 READ_CAP = 4 << 20      # bytes of a child's output that are read back into memory
 DIFF_BODY_MAX = 38      # diff_run.sh prints 40 lines of a diff, 2 are file names: this many may be cut
 BINARY_OUT = "Binary files orig/out and ox/out differ"
@@ -123,15 +124,17 @@ class Drain(threading.Thread):
 NO_KILL = ["bash", "-c", "trap '' XFSZ; exec \"$@\"", "bash"]
 
 
-def run_group(cmd, timeout, env=None, cwd=None, stdin_path=None):
+def run_group(cmd, timeout, env=None, cwd=None, stdin_path=None, session=None):
     """Run cmd in its own process group. Returns (rc or None on timeout, stdout, stderr).
 
     Only the first and last part of each output is kept, so that a runaway case cannot
-    exhaust memory."""
+    exhaust memory. The id of the command's session is appended to the list `session`."""
     stdin = open(stdin_path, "rb") if stdin_path else subprocess.DEVNULL
     try:
         p = subprocess.Popen(NO_KILL + cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              env=env, cwd=cwd, start_new_session=True)
+        if session is not None:
+            session.append(p.pid)
         readers = [Drain(p.stdout), Drain(p.stderr)]
         try:
             rc = p.wait(timeout=timeout)
@@ -165,12 +168,140 @@ HEAVY = re.compile(r"(?i)\b(zeroblob|randomblob|printf|format)\s*\([^)]*[0-9]{7}
 heavy_slots = threading.BoundedSemaphore(HEAVY_AT_ONCE)
 
 
-def run_shells(cmd, timeout, case, **kw):
-    """run_group() for commands that run the shells on `case`: capped, and in turn if it is heavy."""
+class Turns:
+    """Many may work at the same time, or one alone."""
+
+    def __init__(self):
+        self.cond, self.running, self.waiting = threading.Condition(), 0, 0
+
+    @contextlib.contextmanager
+    def shared(self):
+        with self.cond:
+            self.cond.wait_for(lambda: self.running >= 0 and not self.waiting)
+            self.running += 1
+        try:
+            yield
+        finally:
+            with self.cond:
+                self.running -= 1
+                self.cond.notify_all()
+
+    @contextlib.contextmanager
+    def alone(self):
+        with self.cond:
+            self.waiting += 1
+            self.cond.wait_for(lambda: self.running == 0)
+            self.waiting -= 1
+            self.running = -1
+        try:
+            yield
+        finally:
+            with self.cond:
+                self.running = 0
+                self.cond.notify_all()
+
+
+turns = Turns()
+
+
+def processes():
+    """[(MB in memory, pid, session, command)] of this user's processes, the largest first."""
+    out = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat("/proc/" + pid).st_uid != os.getuid():
+                continue
+            with open("/proc/%s/stat" % pid) as f:
+                stat = f.read().rsplit(")", 1)[1].split()
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                cmd = f.read(400).replace(b"\0", b" ").decode("utf-8", "replace").strip()
+            out.append((int(stat[21]) * os.sysconf("SC_PAGE_SIZE") >> 20, int(pid), int(stat[3]), cmd))
+        except (OSError, IndexError, ValueError):
+            continue  # it has just ended
+    return sorted(out, reverse=True)
+
+
+class MemoryGuard(threading.Thread):
+    """Kills the largest process that this driver started when the machine runs out of memory.
+
+    Without it the whole runner dies, and the log with it."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.least, self.kills, self.killed = 1 << 40, 0, set()
+
+    @staticmethod
+    def available():
+        with open("/proc/meminfo") as f:
+            return int(re.search(r"MemAvailable:\s+(\d+)", f.read()).group(1)) >> 10
+
+    def run(self):
+        own = os.getsid(0)
+        while True:
+            left = self.available()
+            self.least = min(self.least, left)
+            if left < LOW_MEMORY_MB:
+                top = processes()
+                print("low memory: %d MB left; largest processes: %s" % (
+                    left, "; ".join("%d MB pid %d %s" % (mb, pid, cmd[:160] if sid in sessions else
+                                                      os.path.basename(cmd.split(" ")[0]))
+                                    for mb, pid, sid, cmd in top[:6])))
+                # (everything run_group() starts has a session of its own)
+                for mb, pid, sid, _ in top:
+                    if sid in sessions and sid != own:
+                        self.killed.add(sid)
+                        self.kills += 1
+                        print("low memory: killed pid %d (%d MB)" % (pid, mb))
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except OSError:
+                            pass
+                        time.sleep(1)  # its memory takes a moment to come back
+                        break
+            time.sleep(0.05)
+
+
+sessions = set()  # of the commands that the guard may kill
+
+
+class Started(list):
+    """For run_group(): notes the session of the command here and in `sessions`."""
+
+    def append(self, sid):
+        sessions.add(sid)
+        super().append(sid)
+
+
+guard = MemoryGuard()
+
+
+def run_shells(cmd, timeout, case, cap=CAPPED, **kw):
+    """run_group() for commands that run the shells on `case`.
+
+    The shells are capped, and wait for their turn if the case is heavy. If the guard had to kill
+    a process of the command, it is run again with no other case beside it. If that is not enough
+    either, the return code is None and the error output says so: this is no result.
+    `cap` is empty for a shell that has to limit itself."""
+    def once():
+        started = Started()
+        out = run_group(list(cap) + cmd, timeout, session=started, **kw)
+        sessions.difference_update(started)
+        return out, any(sid in guard.killed for sid in started)
+
     if HEAVY.search(text_of(case)):
-        with heavy_slots:  # (the time limit starts after the wait)
-            return run_group(CAPPED + cmd, timeout, **kw)
-    return run_group(CAPPED + cmd, timeout, **kw)
+        with heavy_slots, turns.shared():  # (the time limit starts after the wait)
+            out, killed = once()
+    else:
+        with turns.shared():
+            out, killed = once()
+    if killed:
+        print("low memory: %s runs again alone" % os.path.basename(case))
+        with turns.alone():
+            out, killed = once()
+        if killed:
+            print("low memory: %s is not judged:\n%s" % (os.path.basename(case), clip(text_of(case), 40)))
+            return None, out[1], out[2] + b"\ndriver: killed, the machine ran out of memory\n"
+    return out
 
 
 def text_of(path, limit=4_000_000):
@@ -201,7 +332,7 @@ def generate(source_path, seed, count, outdir, env=None, timeout=900, messages=N
     os.makedirs(outdir, exist_ok=True)
     cmd = [sys.executable, os.path.abspath(source_path), "--seed", str(seed),
            "--count", str(count), "--out", os.path.abspath(outdir)]
-    rc, out, err = run_group(cmd, timeout, env=env, cwd=os.path.dirname(os.path.abspath(source_path)))
+    rc, out, err = run_group(cmd, timeout, env=env, cwd=os.path.dirname(os.path.abspath(source_path)), session=Started())
     cases = sorted(p for p in glob.glob(os.path.join(glob.escape(outdir), "*.sql"))
                    if not p.endswith(".base.sql"))
     if messages is not None:
@@ -233,7 +364,8 @@ def build_seed(case, orig, timeout=60):
     base, patch, db = stem + ".base.sql", stem + ".patch", stem + ".db"
     if os.path.exists(base):
         with tempfile.TemporaryDirectory() as d:
-            rc, _, _ = run_group([orig, "-batch", "test.db"], timeout, cwd=d, stdin_path=base)
+            rc, _, _ = run_group(CAPPED + [orig, "-batch", "test.db"], timeout, cwd=d, stdin_path=base,
+                                 session=Started())
             made = os.path.join(d, "test.db")
             if rc not in (0, 1) or not os.path.exists(made):
                 return None, "building the seed failed (rc %s, test.db %s)" % (
@@ -1075,9 +1207,9 @@ class Fuzzer:
             if time.time() - last_print > 180 or deadline - time.time() <= 1 or not active:
                 last_print = time.time()
                 tot = self.total()
-                print("%5ds cases %d diff %d flaky %d error %d clusters %d, %d MB free" % (
+                print("%5ds cases %d diff %d flaky %d error %d clusters %d, %d MB free, memory %d MB (least %d)" % (
                     time.time() - start, tot["cases"], tot["DIFF"], tot["FLAKY"], tot["ERROR"], len(self.clusters),
-                    shutil.disk_usage(self.tmp).free >> 20))
+                    shutil.disk_usage(self.tmp).free >> 20, guard.available(), guard.least))
                 self.write_summary([])
 
     def total(self):
@@ -1283,12 +1415,15 @@ class Fuzzer:
             seed = c["rep"]["result"].seed
             if seed:
                 shutil.copyfile(seed, os.path.join(d, "test.db"))
-            env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
-            rc, _, err = run_group(["timeout", "60", san, "-batch", "test.db"], 90, env=env, cwd=d,
-                                   stdin_path=c["reduced"])
+            # (it reserves terabytes of address space, so ulimit -v is no limit for it)
+            env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0:hard_rss_limit_mb=%d" % (MEMORY_CAP_KB >> 10))
+            rc, _, err = run_shells(["timeout", "60", san, "-batch", "test.db"], 90, c["reduced"], cap=(), env=env,
+                                    cwd=d, stdin_path=c["reduced"])
         hit = re.search(rb"(?m)^.*(runtime error: |ERROR: AddressSanitizer).*$", err)
         if hit:
             return "sanitizer: FIRED: " + hit.group(0).decode("utf-8", "replace")[:200]
+        if rc is None or b"hard rss limit exhausted" in err:
+            return "sanitizer: not judged, it needs too much memory or time"
         return "sanitizer: quiet" if rc in (0, 1) else "sanitizer: run ended with rc %s" % rc
 
     def reduction_order(self):
@@ -1544,6 +1679,7 @@ def main(argv=None):
     known = load_known(os.environ.get("FUZZ_KNOWN") or os.path.join(HERE, "known.json"))
     sources_dir = os.path.abspath(os.environ.get("FUZZ_SOURCES_DIR") or os.path.join(HERE, "sources"))
     jobs = int(os.environ.get("FUZZ_JOBS") or os.environ.get("JOBS") or 0) or len(os.sched_getaffinity(0))
+    guard.start()
     start = time.time()
     budget = plan["budget_s"]
     reserve = min(plan.get("reduce_budget_s", budget / 4), budget / 2)
@@ -1585,6 +1721,7 @@ def main(argv=None):
             tempfile.tempdir = old_tmp[1]
     tot = fz.total()
     print("largest process: %d MB" % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024))
+    print("least memory left: %d MB; processes killed for it: %d" % (guard.least, guard.kills))
     if fz.failures:  # once more at the very end: the job log shows only the tail
         print("\n%d harness failures (details above and at the top of summary.md):" % len(fz.failures))
         for f in fz.failures[:20]:
