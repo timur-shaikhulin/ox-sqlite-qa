@@ -1,0 +1,5 @@
+# one runner each: a part of the hunt (see run.sh)
+memory
+files
+api
+rusqlite

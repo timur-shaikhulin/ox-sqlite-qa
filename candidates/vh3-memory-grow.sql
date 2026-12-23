@@ -1,0 +1,17 @@
+CREATE TABLE t(i INTEGER PRIMARY KEY, x);
+WITH e(n) AS (VALUES(1000),(1008),(1016),(1024),(2024),(2032),(2048),(4096),(8176),(16344),(16352),(16360),(16368),(16384),(18408),(18424),(18432),(20480),(65536),(131072)), d(k) AS (VALUES(-17),(-9),(-8),(-1),(0),(1),(8)) INSERT INTO t(x) SELECT printf('%.*c',n+k,'x')||n||'/'||k FROM e, d ORDER BY n, k;
+SELECT count(*), sum(length(x)) FROM t;
+SELECT i, length(x), rtrim(substr(x,-12),'') , ltrim(x,'x') FROM t ORDER BY i;
+SELECT i FROM t WHERE replace(x,'x','')<>ltrim(x,'x') OR length(replace(x,'x','yz'))<>2*length(x)-length(ltrim(x,'x')) ORDER BY i;
+UPDATE t SET x=x||x WHERE i%2;
+SELECT i, length(x), instr(x,'/') FROM t ORDER BY i;
+UPDATE t SET x=substr(x,1,1+length(x)/3) WHERE i%3=0;
+SELECT i, length(x), substr(x,-1) FROM t ORDER BY i;
+SELECT length(group_concat(x,'')), length(json_group_array(x)) FROM (SELECT x FROM t ORDER BY i);
+SELECT length(j), json_valid(j), json_array_length(j), json_extract(j,'$[3]')=(SELECT x FROM t WHERE i=4) FROM (SELECT json_group_array(x) j FROM (SELECT x FROM t ORDER BY i));
+WITH RECURSIVE g(n,s) AS (VALUES(0,'') UNION ALL SELECT n+1, s||printf('%d,',n) FROM g WHERE n<4000) SELECT sum(length(s)), max(length(s)), sum(substr(s,-length(n-1)-1)=(n-1)||',') FROM g;
+SELECT length(hex(zeroblob(n))) FROM (SELECT 504 n UNION ALL SELECT 508 UNION ALL SELECT 512 UNION ALL SELECT 8180 UNION ALL SELECT 8184 UNION ALL SELECT 8192 UNION ALL SELECT 9216) ORDER BY n;
+DELETE FROM t WHERE i%2;
+VACUUM;
+PRAGMA integrity_check;
+SELECT count(*), sum(length(x)) FROM t;
