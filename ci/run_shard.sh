@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 export SHARD
 export RESULTS_DIR="$PWD/results/checks/$CHECK/$SHARD"
 rm -rf results; mkdir -p "$RESULTS_DIR" results/shards
-( cd "checks/$CHECK" && timeout "${CHECK_TIMEOUT:-18000}" bash ./run.sh ) >"$RESULTS_DIR/log.txt" 2>&1; rc=$?
+( while sleep 15; do echo "beat $(date +%T) $(awk '/MemAvail|SwapFree/{printf "%s %d MB ",$1,$2/1024}' /proc/meminfo) load $(cut -d' ' -f1 /proc/loadavg) disk $(df -m --output=avail / | tail -1) top: $(ps -eo rss,comm --sort=-rss | sed -n '2,5p' | tr -s ' ' | tr '\n' ';')"; done ) & beat=$!
+( cd "checks/$CHECK" && timeout "${CHECK_TIMEOUT:-18000}" bash ./run.sh ) 2>&1 | tee "$RESULTS_DIR/log.txt"; rc=${PIPESTATUS[0]}
+kill $beat
 echo "$rc" >"results/shards/$CHECK@$SHARD"
 echo "check $CHECK, shard $SHARD: exit $rc"
 . ci/show.sh
