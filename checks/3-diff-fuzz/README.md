@@ -48,6 +48,12 @@ ox-sqlite's 4 GiB address space, which takes 10 s and looks like a slow statemen
 A slow case, and one where only one engine reports a failed write, is run again alone with a
 2 GiB file limit before it counts.
 
+Memory: a shell gets at most 6 GiB of address space, and of the cases that name a value of
+1,000,000 bytes or more only two run at once. No case is left out for it. ox-sqlite never uses
+more than 4 GiB, so the limit stops only the original, which has none: `mutate` can turn a
+scenario of 2.5 GB into one of 250 GB. Before the limit, runners of `mutate` stopped answering in
+three of five tries. The end of the log names the largest process.
+
 ## Reading the result
 
 * A source leaves out what names the build and not the behaviour: `sqlite_compileoption_get()`

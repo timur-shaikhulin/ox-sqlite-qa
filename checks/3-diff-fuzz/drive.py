@@ -60,6 +60,8 @@ PERF_FIND_S = 120       # looking for the slow statement, per cluster (half of i
 NO_PERF = "1000000"     # PERF_RATIO while shrinking a functional difference
 FILE_CAP = 256 << 20    # no file (a shell's output, a database) may grow larger: the disk is small
 ROOMY_CAP = 2 << 30     # the same limit while one case runs alone (reruns and reduction of slow cases)
+MEMORY_CAP_KB = 6 << 20 # address space of a shell; the runners have 16 GB for everything
+HEAVY_AT_ONCE = 2       # cases with very large values that run at the same time
 READ_CAP = 4 << 20      # bytes of a child's output that are read back into memory
 DIFF_BODY_MAX = 38      # diff_run.sh prints 40 lines of a diff, 2 are file names: this many may be cut
 BINARY_OUT = "Binary files orig/out and ox/out differ"
@@ -155,6 +157,22 @@ def run_group(cmd, timeout, env=None, cwd=None, stdin_path=None):
             stdin.close()
 
 
+# Cases with values of many megabytes (regressions/ has some that need 2.5 GB, and a mutation can
+# ask for a hundred times that): a few run at once, and no shell gets more than MEMORY_CAP_KB of
+# address space. ox-sqlite never uses more than 4 GiB, so the limit only stops the original.
+CAPPED = ["bash", "-c", "ulimit -v %d || exit 2; exec \"$@\"" % MEMORY_CAP_KB, "bash"]
+HEAVY = re.compile(r"(?i)\b(zeroblob|randomblob|printf|format)\s*\([^)]*[0-9]{7}")
+heavy_slots = threading.BoundedSemaphore(HEAVY_AT_ONCE)
+
+
+def run_shells(cmd, timeout, case, **kw):
+    """run_group() for commands that run the shells on `case`: capped, and in turn if it is heavy."""
+    if HEAVY.search(text_of(case)):
+        with heavy_slots:  # (the time limit starts after the wait)
+            return run_group(CAPPED + cmd, timeout, **kw)
+    return run_group(CAPPED + cmd, timeout, **kw)
+
+
 def text_of(path, limit=4_000_000):
     try:
         with open(path, "rb") as f:
@@ -243,7 +261,7 @@ def run_diff(case, seed, shells, timeout=TIMEOUT, perf_ratio=None):
         env["PERF_RATIO"] = perf_ratio
     cmd = ["bash", DIFF_RUN, case] + ([seed] if seed else [])
     start = time.time()
-    rc, out, err = run_group(cmd, timeout * 3 + 60, env=env)
+    rc, out, err = run_shells(cmd, timeout * 3 + 60, case, env=env)
     secs = time.time() - start
     log = (out + err).decode("utf-8", "replace")
     if len(log) > 100_000:  # diff_run.sh cuts the number of lines, not their length
@@ -301,8 +319,8 @@ def run_engine(shell, script, seed, timeout=TIMEOUT):
         if seed:
             shutil.copyfile(seed, os.path.join(d, "test.db"))
         start = time.time()
-        _, out, err = run_group(["timeout", str(timeout), shell, "-batch", "test.db"],
-                                timeout + 30, cwd=d, stdin_path=script)
+        _, out, err = run_shells(["timeout", str(timeout), shell, "-batch", "test.db"],
+                                 timeout + 30, script, cwd=d, stdin_path=script)
         return out, err, int(1000 * (time.time() - start))
 
 
@@ -542,8 +560,8 @@ def echo_divergence(case, seed, shells, timeout=TIMEOUT):
             os.mkdir(work)
             if seed:
                 shutil.copyfile(seed, os.path.join(work, "test.db"))
-            _, out, _ = run_group(["timeout", str(timeout), shells[key], "-batch", "test.db"],
-                                  timeout + 30, cwd=work, stdin_path=script)
+            _, out, _ = run_shells(["timeout", str(timeout), shells[key], "-batch", "test.db"],
+                                   timeout + 30, script, cwd=work, stdin_path=script)
             outs.append(out[:4_000_000].decode("utf-8", "replace").split("\n"))
     a, b = outs
     at = next((i for i in range(min(len(a), len(b))) if a[i] != b[i]),
@@ -564,8 +582,8 @@ def everything(shell, case, seed, timeout=TIMEOUT):
     with tempfile.TemporaryDirectory() as d:
         if seed:
             shutil.copyfile(seed, os.path.join(d, "test.db"))
-        rc, out, err = run_group(["timeout", str(timeout), shell, "-batch", "test.db"], timeout + 30, cwd=d,
-                                 stdin_path=case)
+        rc, out, err = run_shells(["timeout", str(timeout), shell, "-batch", "test.db"], timeout + 30, case, cwd=d,
+                                  stdin_path=case)
         files = []
         for base, _, names in os.walk(d):
             for n in names:
@@ -595,8 +613,8 @@ def byte_detail(case, seed, shells, timeout=TIMEOUT):
             os.mkdir(work)
             if seed:
                 shutil.copyfile(seed, os.path.join(work, "test.db"))
-            _, out, _ = run_group(["timeout", str(timeout), shells[key], "-batch", "test.db"],
-                                  timeout + 30, cwd=work, stdin_path=case)
+            _, out, _ = run_shells(["timeout", str(timeout), shells[key], "-batch", "test.db"],
+                                   timeout + 30, case, cwd=work, stdin_path=case)
             files = {}
             for base, _, names in os.walk(work):
                 for n in names:
@@ -1149,7 +1167,7 @@ class Fuzzer:
         if ratio:
             env["PERF_RATIO"] = ratio
         cmd = ["bash", REDUCE, work, reduced] + ([seed] if seed else [])
-        rc, out, err = run_group(cmd, budget, env=env) if budget >= 5 else (None, b"", b"")
+        rc, out, err = run_shells(cmd, budget, work, env=env) if budget >= 5 else (None, b"", b"")
         if budget < 5:
             c["why"] = "not reduced: out of reduction time"
             os.replace(work, reduced)
@@ -1566,6 +1584,7 @@ def main(argv=None):
                 os.environ["TMPDIR"] = old_tmp[0]
             tempfile.tempdir = old_tmp[1]
     tot = fz.total()
+    print("largest process: %d MB" % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024))
     if fz.failures:  # once more at the very end: the job log shows only the tail
         print("\n%d harness failures (details above and at the top of summary.md):" % len(fz.failures))
         for f in fz.failures[:20]:
