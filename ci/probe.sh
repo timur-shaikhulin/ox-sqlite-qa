@@ -8,12 +8,15 @@ one() { # NAME SHELL SCRIPT -> work/NAME.out .err .rc
   local d; d=$(mktemp -d)
   ( cd "$d" && ulimit -f 4000000 && timeout 90 "$2" -batch test.db <"$3" >"$root/work/$1.out" 2>"$root/work/$1.err" ); echo $? >"$root/work/$1.rc"; rm -rf "$d"
 }
-mkdir -p work; n=0 same=0 limit=0 other=0
+mkdir -p work; n=0
+printf 'SELECT 41+1;\n' >work/self.sql
+for e in "$ORIG_SQLITE3" "$OX_SQLITE3"; do one self "$e" "$root/work/self.sql"; [ "$(cat work/self.out)" = 42 ] || { echo "SELF CHECK FAILED $e"; exit 1; }; done
+n=0 same=0 limit=0 other=0
 for seed in $1; do
   rm -rf gen; python3 checks/3-diff-fuzz/sources/mutate.py --seed "$seed" --count 1000 --out gen >/dev/null 2>gen.err || { echo "GENERATOR FAILED $seed"; tail -3 gen.err; exit 1; }
-  for c in $(grep -lE 'zeroblob\([0-9]{8,}|[0-9]{9}' gen/*.sql | grep -v base.sql); do
+  for c in $(grep -lE 'zeroblob\([0-9]{8,}' "$root"/gen/*.sql | grep -v base.sql); do
     [ -e "${c%.sql}.base.sql" ] && continue
-    n=$((n+1))
+    n=$((n+1)); rm -f work/orig.* work/ox.* work/lim.*
     ( ulimit -v 14000000; one orig "$ORIG_SQLITE3" "$c" ); one ox "$OX_SQLITE3" "$c"
     if cmp -s work/orig.out work/ox.out && cmp -s work/orig.err work/ox.err && cmp -s work/orig.rc work/ox.rc; then same=$((same+1)); continue; fi
     grep -q 'out of memory' work/ox.err || { echo "-- $(basename $c): differs, but not by memory"; continue; }
@@ -26,4 +29,5 @@ for seed in $1; do
     echo "-- out:"; diff <(cut -c1-200 work/orig.out) <(cut -c1-200 work/ox.out) | head -12
   done
 done
+[ "$n" -gt 0 ] || { echo "NO CASES"; exit 1; }
 echo "TOTAL large cases $n, same $same, limit $limit, other $other"
