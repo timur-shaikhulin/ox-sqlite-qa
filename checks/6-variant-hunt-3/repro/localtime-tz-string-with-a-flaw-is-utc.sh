@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# localtime and utc silently use UTC when TZ has a small flaw, such as a trailing blank or carriage return (CET-1CEST,M3.5.0,M10.5.0/3 followed by a blank)
+exec bash "$(dirname "$0")/../repro.sh" files 'tz_blank_after_rule|tz_blank_after_offset|tz_carriage_return_after_offset|tz_comma_after_rule|tz_half_hour_as_a_fraction|tz_carriage_return_after_rule|tz_blank_after_rule_without_time|tz_blank_after_summer_name|tz_offset_blank|tz_offset_0530|tz_offset_plus_0300|tz_summer_offset_0200|tz_offset_005|tz_offset_one_digit_minutes|tz_offset_99_minutes|tz_offset_25|tz_one_date|tz_one_date_and_comma|tz_one_digit_minutes_in_time|tz_time_over_24h|tz_semicolons|tz_small_letters|tz_short_summer_name|tz_month_13|tz_week_6|tz_day_j366|tz_day_366'

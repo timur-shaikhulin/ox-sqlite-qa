@@ -1,0 +1,12 @@
+ATTACH ':memory:' AS m;
+PRAGMA m.page_size=4096;
+CREATE TABLE m.t(x);
+WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i<25) INSERT INTO m.t SELECT zeroblob(100000000) FROM c;
+SELECT count(*) FROM m.t;
+DETACH m;
+ATTACH ':memory:' AS n;
+PRAGMA n.page_size=8192;
+CREATE TABLE n.t(x);
+PRAGMA n.page_size;
+WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i<20) INSERT INTO n.t SELECT zeroblob(100000000) FROM c;
+SELECT count(*), sum(length(x)) FROM n.t;
