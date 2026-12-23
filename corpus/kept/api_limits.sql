@@ -1,0 +1,16 @@
+CREATE TABLE t(id INTEGER PRIMARY KEY, b);
+SELECT length(zeroblob(1000000000)), typeof(zeroblob(-1)), length(zeroblob(-1));
+SELECT length(zeroblob(1000000001));
+SELECT length(zeroblob(9223372036854775807));
+SELECT length(printf('%.*c', 1000000001, 'x'));
+SELECT length(printf('%2000000000d', 1));
+INSERT INTO t VALUES(1, zeroblob(1000000001));
+INSERT INTO t VALUES(2, zeroblob(100));
+SELECT id, length(b), typeof(b) FROM t ORDER BY id;
+BEGIN;
+INSERT INTO t VALUES(3, 'kept');
+SELECT zeroblob(1000000001) FROM t;
+SELECT count(*) FROM t;
+COMMIT;
+SELECT id, length(b) FROM t ORDER BY id;
+PRAGMA integrity_check;
