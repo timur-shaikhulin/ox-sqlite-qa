@@ -1,1 +1,0 @@
-WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i<400000) SELECT sum(length(max(replace(hex(zeroblob(50000)),'0','a'),replace(hex(zeroblob(50000)),'0','a'),zeroblob(1+i%2)))) FROM c;
