@@ -60,7 +60,7 @@ PERF_FIND_S = 120       # looking for the slow statement, per cluster (half of i
 NO_PERF = "1000000"     # PERF_RATIO while shrinking a functional difference
 FILE_CAP = 256 << 20    # no file (a shell's output, a database) may grow larger: the disk is small
 ROOMY_CAP = 2 << 30     # the same limit while one case runs alone (reruns and reduction of slow cases)
-MEMORY_CAP_KB = 6 << 20 # address space of a shell; the runners have 16 GB for everything
+MEMORY_CAP_KB = 6 << 20 # address space of the original; the runners have 16 GB for everything
 HEAVY_AT_ONCE = 2       # cases with very large values that run at the same time
 LOW_MEMORY_MB = 4096    # less than this left on the machine: the largest process is killed
 READ_CAP = 4 << 20      # bytes of a child's output that are read back into memory
@@ -161,9 +161,19 @@ def run_group(cmd, timeout, env=None, cwd=None, stdin_path=None, session=None):
 
 
 # Cases with values of many megabytes (regressions/ has some that need 2.5 GB, and a mutation can
-# ask for a hundred times that): a few run at once, and no shell gets more than MEMORY_CAP_KB of
-# address space. ox-sqlite never uses more than 4 GiB, so the limit only stops the original.
-CAPPED = ["bash", "-c", "ulimit -v %d || exit 2; exec \"$@\"" % MEMORY_CAP_KB, "bash"]
+# ask for a hundred times that): a few run at once, and the original gets no more than MEMORY_CAP_KB
+# of address space. ox-sqlite gets no such limit: it never uses more than 4 GiB, but it asks how much
+# address space there is and takes less memory when that is under 8 GiB. A limit makes it fail where
+# it does not fail for a user.
+def capped_original(orig, folder):
+    """A script in `folder` that runs the original shell with the limit."""
+    path = os.path.join(folder, "sqlite3-capped")
+    with open(path, "w") as f:
+        f.write("#!/bin/bash\nulimit -v %d || exit 2\nexec %s \"$@\"\n" % (MEMORY_CAP_KB, shlex.quote(orig)))
+    os.chmod(path, 0o755)
+    return path
+
+
 HEAVY = re.compile(r"(?i)\b(zeroblob|randomblob|printf|format)\s*\([^)]*[0-9]{7}")
 heavy_slots = threading.BoundedSemaphore(HEAVY_AT_ONCE)
 
@@ -278,12 +288,12 @@ guard = MemoryGuard()
 def run_shells(cmd, timeout, case, **kw):
     """run_group() for commands that run the shells on `case`.
 
-    The shells are capped, and wait for their turn if the case is heavy. If the guard had to kill
+    They wait for their turn if the case is heavy. If the guard had to kill
     a process of the command, it is run again with no other case beside it. If that is not enough
     either, the return code is None and the error output says so: this is no result."""
     def once():
         started = Started()
-        out = run_group(CAPPED + cmd, timeout, session=started, **kw)
+        out = run_group(cmd, timeout, session=started, **kw)
         sessions.difference_update(started)
         return out, any(sid in guard.killed for sid in started)
 
@@ -363,7 +373,7 @@ def build_seed(case, orig, timeout=60):
     base, patch, db = stem + ".base.sql", stem + ".patch", stem + ".db"
     if os.path.exists(base):
         with tempfile.TemporaryDirectory() as d:
-            rc, _, _ = run_group(CAPPED + [orig, "-batch", "test.db"], timeout, cwd=d, stdin_path=base,
+            rc, _, _ = run_group([orig, "-batch", "test.db"], timeout, cwd=d, stdin_path=base,
                                  session=Started())
             made = os.path.join(d, "test.db")
             if rc not in (0, 1) or not os.path.exists(made):
@@ -1414,12 +1424,15 @@ class Fuzzer:
             seed = c["rep"]["result"].seed
             if seed:
                 shutil.copyfile(seed, os.path.join(d, "test.db"))
-            env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
-            rc, _, err = run_group(["timeout", "60", san, "-batch", "test.db"], 90, env=env, cwd=d,
-                                   stdin_path=c["reduced"])
+            # (it reserves terabytes of address space, so ulimit -v is no limit for it)
+            env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0:hard_rss_limit_mb=%d" % (MEMORY_CAP_KB >> 10))
+            rc, _, err = run_shells(["timeout", "60", san, "-batch", "test.db"], 90, c["reduced"], env=env,
+                                    cwd=d, stdin_path=c["reduced"])
         hit = re.search(rb"(?m)^.*(runtime error: |ERROR: AddressSanitizer).*$", err)
         if hit:
             return "sanitizer: FIRED: " + hit.group(0).decode("utf-8", "replace")[:200]
+        if rc is None or b"hard rss limit exhausted" in err:
+            return "sanitizer: not judged, it needs too much memory or time"
         return "sanitizer: quiet" if rc in (0, 1) else "sanitizer: run ended with rc %s" % rc
 
     def reduction_order(self):
@@ -1687,6 +1700,7 @@ def main(argv=None):
         try:
             if not self_check(shells, tmp):
                 return 2
+            shells["orig"] = capped_original(shells["orig"], tmp)
             print("self-check passed: planted difference seen, identical shells SAME; %d jobs, %ds" % (jobs, budget))
             fz = Fuzzer(shells, known, results, tmp, jobs)
             env = dict(os.environ, ORIG_SQLITE3=shells["orig"])

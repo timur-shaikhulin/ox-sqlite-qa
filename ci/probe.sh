@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
-# Scratch: mutate-1 in the background, its state copied to probe/ so that it outlives the runner.
+# Scratch: every large case of the given seeds. Where the engines differ: does the original fail too with a heap of 4 GiB?
 set -u
-cd "$(dirname "$0")/.."
-case $1 in
-start)
-  mkdir -p probe; export CHECK=3-diff-fuzz SHARD=mutate-1 RUNNER_TRACKING_ID=
-  export RESULTS_DIR="$PWD/res"; mkdir -p res
-  run=(env "PATH=$PATH" "HOME=$HOME")
-  [ "$2" = capped ] && run=(sudo -E systemd-run --scope -q -p MemoryMax=11G -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)" env "PATH=$PATH" "HOME=$HOME")
-  ( cd checks/3-diff-fuzz && setsid "${run[@]}" bash ./run.sh; echo "exit $?" ) >probe/log.txt 2>&1 </dev/null &
-  ( setsid sudo dmesg -wT ) >probe/kernel.txt 2>&1 </dev/null &
-  ( while sleep 1; do
-      echo "$(date +%T) $(awk '/MemAvail|SwapFree|Dirty:/{printf "%s%d ",$1,$2/1024}' /proc/meminfo) $(for r in memory io cpu; do awk -v r=$r '/some/{printf "%s-%s ",r,$2}' /proc/pressure/$r; done) procs $(ls -d /proc/[0-9]* | wc -l) fds $(cut -f1 /proc/sys/fs/file-nr) disk $(df -m --output=avail . | tail -1) top $(ps -eo rss,etimes,comm --sort=-rss | sed -n '2,6p' | awk '{printf "%dMB/%ss/%s; ",$1/1024,$2,$3}')"
-    done ) >probe/beat.txt 2>&1 </dev/null &
-  sleep 2; cat probe/log.txt ;;
-wait) for _ in $(seq 40); do grep -q '^exit ' probe/log.txt && break; sleep 1; done; tail -n 1 probe/beat.txt ;;
-show)
-  echo "--- log"; tail -n 60 "$2/log.txt" | cut -c1-400
-  echo "--- low memory"; grep -a 'low memory' "$2/log.txt" | head -n 60 | cut -c1-700
-  echo "--- kernel"; grep -aiE 'oom|killed|memory|hung|error|blocked|segf' "$2/kernel.txt" | tail -n 60 | cut -c1-300
-  echo "--- last beats"; tail -n 60 "$2/beat.txt" | cut -c1-420
-  echo "--- least memory"; sed -E 's/.*MemAvailable:([0-9]+).*/\1 &/' "$2/beat.txt" | sort -n | head -n 12 | cut -c1-420 ;;
-esac
-exit 0
+cd "$(dirname "$0")/.."; root=$PWD
+export QA_ROOT=$root
+SQLITE_SRC=$(bash ci/fetch_sqlite_src.sh | tail -n 1); export SQLITE_SRC
+one() { # NAME SHELL SCRIPT -> work/NAME.out .err .rc
+  local d; d=$(mktemp -d)
+  ( cd "$d" && ulimit -f 4000000 && timeout 90 "$2" -batch test.db <"$3" >"$root/work/$1.out" 2>"$root/work/$1.err" ); echo $? >"$root/work/$1.rc"; rm -rf "$d"
+}
+mkdir -p work; n=0 same=0 limit=0 other=0
+for seed in $1; do
+  rm -rf gen; python3 checks/3-diff-fuzz/sources/mutate.py --seed "$seed" --count 1000 --out gen >/dev/null 2>gen.err || { echo "GENERATOR FAILED $seed"; tail -3 gen.err; exit 1; }
+  for c in $(grep -lE 'zeroblob\([0-9]{8,}|[0-9]{9}' gen/*.sql | grep -v base.sql); do
+    [ -e "${c%.sql}.base.sql" ] && continue
+    n=$((n+1))
+    ( ulimit -v 14000000; one orig "$ORIG_SQLITE3" "$c" ); one ox "$OX_SQLITE3" "$c"
+    if cmp -s work/orig.out work/ox.out && cmp -s work/orig.err work/ox.err && cmp -s work/orig.rc work/ox.rc; then same=$((same+1)); continue; fi
+    grep -q 'out of memory' work/ox.err || { echo "-- $(basename $c): differs, but not by memory"; continue; }
+    { echo 'PRAGMA hard_heap_limit=4294967296;'; cat "$c"; } >work/lim.sql   # (its lines are one further down)
+    ( ulimit -v 14000000; one lim "$ORIG_SQLITE3" "$PWD/work/lim.sql" )
+    if grep -q 'out of memory' work/lim.err; then v="LIMIT: the original fails too with 4 GiB"; limit=$((limit+1)); else v="OTHER: the original does not fail with 4 GiB"; other=$((other+1)); fi
+    echo "######## $(basename "$c") $v"
+    echo "ox: $(grep -a 'out of memory' work/ox.err | tr '\n' ';')  orig: $(grep -a 'out of memory' work/orig.err | tr '\n' ';') rc $(cat work/orig.rc)  orig 4 GiB (line+1): $(grep -a 'out of memory' work/lim.err | tr '\n' ';') rc $(cat work/lim.rc)"
+    cut -c1-260 "$c" | head -40
+    echo "-- out:"; diff <(cut -c1-200 work/orig.out) <(cut -c1-200 work/ox.out) | head -12
+  done
+done
+echo "TOTAL large cases $n, same $same, limit $limit, other $other"
