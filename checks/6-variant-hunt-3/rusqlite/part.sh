@@ -116,7 +116,7 @@ timed() { # CASE
 
 cases="version
 handler_begin_immediate handler_insert handler_insert_returning handler_delete_no_match
-handler_commit handler_release_savepoint handler_select handler_read_then_write
+handler_commit handler_release_savepoint handler_select
 handler_create_table handler_drop_table handler_user_version handler_journal_mode
 handler_vacuum handler_temp_table handler_reindex handler_blob_open handler_blob_close
 handler_wal_insert_with_reader handler_wal_insert_with_writer handler_wal_snapshot

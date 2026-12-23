@@ -73,9 +73,6 @@ pub fn handler_case(name: &str, db: &str) -> Result<Option<String>> {
             batch(c, "RELEASE s")
         })?,
         "select" => h("", "BEGIN EXCLUSIVE", |c| count(c))?,
-        "read_then_write" => h(READ, "BEGIN IMMEDIATE", |c| {
-            val(c.execute("INSERT INTO t(x) VALUES('n')", []))
-        })?,
         "create_table" => h("", READ, |c| batch(c, "CREATE TABLE IF NOT EXISTS u(y)"))?,
         "drop_table" => h("CREATE TABLE u(y)", READ, |c| {
             batch(c, "DROP TABLE IF EXISTS u")

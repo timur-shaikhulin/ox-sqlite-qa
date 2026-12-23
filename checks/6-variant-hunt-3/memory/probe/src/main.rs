@@ -165,7 +165,7 @@ impl Engine for Orig {
 
 use ox_sqlite::{sqlite3, Alloc, Handle, Library, SerializeFlags, Step};
 
-struct Ox(Library);
+struct Ox(Library<'static>);
 
 impl Engine for Ox {
     type Block = Handle<Alloc>;
