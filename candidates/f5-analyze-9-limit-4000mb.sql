@@ -1,4 +1,4 @@
-PRAGMA hard_heap_limit=4294967296;
+PRAGMA hard_heap_limit=4000000000;
 ATTACH ':memory:' AS m;
 PRAGMA m.page_size=16384;
 CREATE TABLE m.t(id INTEGER PRIMARY KEY, x BLOB);

@@ -1,3 +1,4 @@
+PRAGMA hard_heap_limit=3900000000;
 ATTACH ':memory:' AS m;
 PRAGMA m.page_size=16384;
 CREATE TABLE m.t(id INTEGER PRIMARY KEY, x BLOB);
@@ -12,5 +13,4 @@ INSERT INTO m.t VALUES(7, zeroblob(100000000));
 INSERT INTO m.t VALUES(8, zeroblob(100000000));
 INSERT INTO m.t VALUES(9, zeroblob(100000000));
 SELECT count(*), sum(length(x)) FROM m.t;
-.stats on
 ANALYZE;
