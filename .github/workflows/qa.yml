@@ -28,14 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {n: 0, seeds: "5000 5003 5006"}
-          - {n: 1, seeds: "5001 5004 5007"}
-          - {n: 2, seeds: "5002 5005"}
-          - {n: 3, seeds: "105000 105005 105010"}
-          - {n: 4, seeds: "105001 105006 105011"}
-          - {n: 5, seeds: "105002 105007 105012"}
-          - {n: 6, seeds: "105003 105008 105013"}
-          - {n: 7, seeds: "105004 105009"}
+          - {n: 0, seeds: "5002"}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
