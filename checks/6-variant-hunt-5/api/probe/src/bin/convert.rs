@@ -73,6 +73,10 @@ fn run(case: &str, _: &Path) -> Result<Option<String>> {
     let c = memory()?;
     Ok(Some(match case {
         "read_time_offset_date_time" => read::<time::OffsetDateTime>(&c, TEXTS),
+        // the same in three parts, so that each fits into a line of the log
+        "read_time_offset_texts" => read::<time::OffsetDateTime>(&c, &TEXTS[..26]),
+        "read_time_offset_not_utf8" => read::<time::OffsetDateTime>(&c, &TEXTS[26..28]),
+        "read_time_offset_types" => read::<time::OffsetDateTime>(&c, &TEXTS[28..]),
         "read_time_primitive_date_time" => read::<time::PrimitiveDateTime>(&c, TEXTS),
         "read_time_utc_date_time" => read::<time::UtcDateTime>(&c, TEXTS),
         "read_time_date" => read::<time::Date>(&c, TEXTS),

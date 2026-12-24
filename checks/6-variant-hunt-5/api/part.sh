@@ -193,7 +193,8 @@ conn="control_version
   drop_behavior_commit_commit_fails
   restore_missing_source restore_source_not_a_database restore_source_locked restore_unknown_schema
   backup_both_names_unknown backup_steps open_errors"
-convert="read_time_offset_date_time read_time_primitive_date_time read_time_utc_date_time
+convert="read_time_offset_date_time read_time_offset_texts read_time_offset_not_utf8
+  read_time_offset_types read_time_primitive_date_time read_time_utc_date_time
   read_time_date read_time_time read_chrono_utc read_chrono_fixed read_chrono_naive
   read_chrono_date read_chrono_time write_time write_chrono read_uuid read_url read_json
   write_others wide_integers floats_and_wrappers"
