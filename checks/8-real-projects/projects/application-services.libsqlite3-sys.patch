@@ -1,0 +1,71 @@
+The direct dependencies on libsqlite3-sys 0.35 are taken out: there can be only one version
+of it, and rusqlite 0.43 needs 0.40. They are in crates that are not built here (NSS and an
+example). suggest names rc_crypto for its tests, never uses it, and it would need NSS.
+
+diff --git a/components/autofill/Cargo.toml b/components/autofill/Cargo.toml
+index 7ec6383..17016cf 100644
+--- a/components/autofill/Cargo.toml
++++ b/components/autofill/Cargo.toml
+@@ -34,7 +34,6 @@ types = { path = "../support/types" }
+ uniffi = { version = "0.32" }
+ 
+ [dev-dependencies]
+-libsqlite3-sys = { version = "0.35.0" }
+ nss-as = { path = "../support/rc_crypto/nss" }
+ error-support = { path = "../support/error", features=["testing"] }
+ 
+diff --git a/components/suggest/Cargo.toml b/components/suggest/Cargo.toml
+index 49c5d11..64de51c 100644
+--- a/components/suggest/Cargo.toml
++++ b/components/suggest/Cargo.toml
+@@ -36,7 +36,6 @@ error-support = { path = "../support/error", features = ["testing"] }
+ expect-test = "1.4"
+ hex = "0.4"
+ itertools = "0.14"
+-rc_crypto = { path = "../support/rc_crypto" }
+ 
+ [build-dependencies]
+ uniffi = { version = "0.32", features = ["build"] }
+diff --git a/components/support/rc_crypto/nss/nss_sys/Cargo.toml b/components/support/rc_crypto/nss/nss_sys/Cargo.toml
+index c493c18..828e43f 100644
+--- a/components/support/rc_crypto/nss/nss_sys/Cargo.toml
++++ b/components/support/rc_crypto/nss/nss_sys/Cargo.toml
+@@ -9,7 +9,6 @@ license = "MPL-2.0"
+ crate-type = ["lib"]
+ 
+ [dependencies]
+-libsqlite3-sys = { version = "0.35.0", features = ["bundled"] }
+ 
+ [build-dependencies]
+ nss_build_common = { path = "../nss_build_common" }
+diff --git a/components/support/rc_crypto/nss/nss_sys/src/lib.rs b/components/support/rc_crypto/nss/nss_sys/src/lib.rs
+index 187d7ce..e6721c2 100644
+--- a/components/support/rc_crypto/nss/nss_sys/src/lib.rs
++++ b/components/support/rc_crypto/nss/nss_sys/src/lib.rs
+@@ -13,5 +13,3 @@ pub use bindings::*;
+ // such as places and logins. For finer control over how that is
+ // chosen, you can enable features on that crate (eg, `bundled and `in_gecko`
+ // in particular are likely to be useful.)
+-#[allow(unused_extern_crates)]
+-extern crate libsqlite3_sys;
+diff --git a/examples/merino-cli/Cargo.toml b/examples/merino-cli/Cargo.toml
+index 33142ee..21c5ac0 100644
+--- a/examples/merino-cli/Cargo.toml
++++ b/examples/merino-cli/Cargo.toml
+@@ -13,4 +13,3 @@ serde_json = "1.0"
+ merino = { path = "../../components/merino" }
+ viaduct = { path = "../../components/viaduct"}
+ viaduct-backend-rust = { path = "../../components/support/viaduct-backend-rust" }
+-libsqlite3-sys = { version = "0.35.0", features = ["bundled"] }
+diff --git a/examples/merino-cli/src/main.rs b/examples/merino-cli/src/main.rs
+index dfc3e8a..97a26d4 100644
+--- a/examples/merino-cli/src/main.rs
++++ b/examples/merino-cli/src/main.rs
+@@ -2,7 +2,6 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+-extern crate libsqlite3_sys;
+ 
+ use anyhow::Result;
+ use clap::{Parser, Subcommand};

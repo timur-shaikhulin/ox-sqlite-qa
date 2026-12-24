@@ -1,0 +1,14 @@
+rusqlite 0.43 sets a busy handler through a mutable reference to the connection.
+diff --git a/pagable_storage/src/storage/sqlite.rs b/pagable_storage/src/storage/sqlite.rs
+index 521691c..3e9709f 100644
+--- a/pagable_storage/src/storage/sqlite.rs
++++ b/pagable_storage/src/storage/sqlite.rs
+@@ -2335,7 +2335,7 @@ mod tests {
+         let storage = SqliteBackedPagableStorage::try_new(&dir.path)?;
+         let shard = &storage.shards[0];
+         {
+-            let writer = shard.inner.conns.get_readwrite();
++            let mut writer = shard.inner.conns.get_readwrite();
+             // Called whenever the writer finds a lock it needs held, in place of waiting.
+             writer.busy_handler(Some(count_and_give_up))?;
+             // A page cache of a few pages for each file, so that this write outgrows both.

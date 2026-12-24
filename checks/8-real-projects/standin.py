@@ -86,10 +86,12 @@ for version in versions:
     if not any(l.startswith('"default"') for l in lines):
         lines.append("default = []")
     (folder / "src/lib.rs").write_text("pub use inner::*;\n")
+    # What older versions always had and 0.38 made optional
+    always = [f for f in ("cache", "fallible_uint") if f in inner_features] if tuple(map(int, version.split(".")[:2])) < (0, 38) else []
     def write(v):
         (folder / "Cargo.toml").write_text(
             f'[package]\nname = "rusqlite"\nversion = "{v}"\nedition = "2021"\n\n[workspace]\n\n[lib]\ndoctest = false\n\n'
-            f"[dependencies]\ninner = {{ {dependency}, default-features = false }}\n\n[features]\n" + "\n".join(lines) + "\n")
+            f"[dependencies]\ninner = {{ {dependency}, default-features = false, features = {json.dumps(always)} }}\n\n[features]\n" + "\n".join(lines) + "\n")
     write(wide)
     wanted.append((version, wide, write))
     config.append(f'rusqlite-{version.replace(".", "-")} = {{ package = "rusqlite", path = "{folder}" }}')
