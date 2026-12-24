@@ -161,7 +161,9 @@ fn run(case: &str, dir: &str, db: &str) -> Result<String> {
             flag(dir, "third");
             let commit = said(dir, "parent");
             reap(p);
-            format!("child={child} third={third} commit={commit} {}", last(dir, db))
+            // (the parent's row is 5, the third process's is 9)
+            let rows = alone(dir, "rows", || open_and(open(db), |c| get(c, "SELECT group_concat(x) FROM t")));
+            format!("child={child} third={third} commit={commit} {} rows={rows}", last(dir, db))
         }
 
         // 189: milliseconds of 6000 inserts beside 3000 open connections
@@ -279,7 +281,7 @@ fn orphan(dir: &str, db: &str, many: bool, writes: bool) -> Result<String> {
             end(&r);
         }
         if many {
-            // (the log is copied into the database and begun again on the way)
+            // (the log is copied into the database on the way)
             for i in 0..60 {
                 c.execute(
                     "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<400)

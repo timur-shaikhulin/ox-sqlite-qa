@@ -44,12 +44,29 @@ fn columns(l: &mut Library, x: Api, f: Fts, _: Ctx, _: &[Handle<sqlite3_value>])
 }
 
 /// For each row: the value of the row before, and a new one in its place.
-/// What comes back is a `Handle<Void>`; no method makes the value of it.
+/// What comes back is a `Handle<Void>`, not the value; that is what is said here.
 fn keep(l: &mut Library, x: Api, f: Fts, clear: i32) {
     let (x, f) = (x.unwrap(), f.unwrap());
     let before = l.Fts5ExtensionApi_xGetAuxdata(x, f, clear);
     OUT.lock().unwrap().push_str(if before.is_none() { " none" } else { " Handle<Void>" });
     l.Fts5ExtensionApi_xSetAuxdata(x, f, Some(Box::new(Kept(1))));
+}
+
+/// The same with a block of the library's memory, as C programs do it.
+fn keep_block(l: &mut Library, x: Api, f: Fts, _: Ctx, _: &[Handle<sqlite3_value>]) {
+    let (x, f) = (x.unwrap(), f.unwrap());
+    let p: Handle<Alloc> = match l.Fts5ExtensionApi_xGetAuxdata(x, f, 0) {
+        Some(p) => p.cast(),
+        None => {
+            let p = l.sqlite3_malloc64(1).unwrap();
+            l.alloc_bytes(p, 1).fill(0);
+            l.Fts5ExtensionApi_xSetAuxdata(x, f, Some(Box::new(p)));
+            p
+        }
+    };
+    l.alloc_bytes(p, 1)[0] += 1;
+    let n = l.alloc_bytes(p, 1)[0];
+    OUT.lock().unwrap().push_str(&format!(" {n}"));
 }
 
 fn main() {
@@ -66,6 +83,7 @@ fn main() {
         l.sqlite3_free(place);
         l.fts5_api_xCreateFunction(api, api, c"positions", Some(Box::new(positions)));
         l.fts5_api_xCreateFunction(api, api, c"columns", Some(Box::new(columns)));
+        l.fts5_api_xCreateFunction(api, api, c"keep_block", Some(Box::new(keep_block)));
         l.fts5_api_xCreateFunction(api, api, c"keep0", Some(Box::new(|l: &mut Library, x: Api, f: Fts, _: Ctx, _: &[Handle<sqlite3_value>]| keep(l, x, f, 0))));
         l.fts5_api_xCreateFunction(api, api, c"keep1", Some(Box::new(|l: &mut Library, x: Api, f: Fts, _: Ctx, _: &[Handle<sqlite3_value>]| keep(l, x, f, 1))));
         l.sqlite3_exec(d, format!("CREATE VIRTUAL TABLE t USING fts5(p, q, r, s, detail={detail});
@@ -86,6 +104,8 @@ fn main() {
         l.sqlite3_exec(d, b"SELECT columns(t) FROM t WHERE t MATCH 'x'", None).unwrap();
         say(&format!("phrase_next_column_detail_{detail}"));
         if detail == "full" {
+            l.sqlite3_exec(d, b"SELECT keep_block(u) FROM u WHERE u MATCH 'x'", None).unwrap();
+            say("auxdata_library_memory");
             for clear in [0, 1] {
                 FREED.store(0, SeqCst);
                 l.sqlite3_exec(d, format!("SELECT keep{clear}(u) FROM u WHERE u MATCH 'x'").as_bytes(), None).unwrap();

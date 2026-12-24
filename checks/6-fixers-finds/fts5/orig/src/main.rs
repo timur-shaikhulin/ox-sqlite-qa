@@ -57,6 +57,19 @@ unsafe extern "C" fn keep1(x: *const Fts5ExtensionApi, f: *mut Fts5Context, _: *
     keep(x, f, 1)
 }
 
+/// The same with a block of the library's memory, as C programs do it.
+unsafe extern "C" fn keep_block(x: *const Fts5ExtensionApi, f: *mut Fts5Context, _: *mut sqlite3_context, _: c_int, _: *mut *mut sqlite3_value) {
+    let x = &*x;
+    let mut p = x.xGetAuxdata.unwrap()(f, 0) as *mut u8;
+    if p.is_null() {
+        p = sqlite3_malloc(1).cast();
+        *p = 0;
+        x.xSetAuxdata.unwrap()(f, p.cast(), Some(sqlite3_free));
+    }
+    *p += 1;
+    OUT.lock().unwrap().push_str(&format!(" {}", *p));
+}
+
 unsafe fn exec(d: *mut sqlite3, sql: &str) {
     let sql = CString::new(sql).unwrap();
     let r = sqlite3_exec(d, sql.as_ptr(), None, null_mut(), null_mut());
@@ -80,6 +93,7 @@ fn main() {
                 (c"columns", columns),
                 (c"keep0", keep0),
                 (c"keep1", keep1),
+                (c"keep_block", keep_block),
             ] {
                 assert_eq!(make(api, name.as_ptr(), null_mut(), Some(f), None), 0);
             }
@@ -101,6 +115,8 @@ fn main() {
             exec(d, "SELECT columns(t) FROM t WHERE t MATCH 'x'");
             say(&format!("phrase_next_column_detail_{detail}"));
             if detail == "full" {
+                exec(d, "SELECT keep_block(u) FROM u WHERE u MATCH 'x'");
+                say("auxdata_library_memory");
                 for clear in [0, 1] {
                     FREED.store(0, SeqCst);
                     exec(d, &format!("SELECT keep{clear}(u) FROM u WHERE u MATCH 'x'"));

@@ -37,7 +37,7 @@ done
 answer() { awk -F'\t' -v c="$2" '$1 == c { print $2 }' "$work/$1"; }
 broken=0
 for c in control_builtin_functions phrase_next phrase_next_column_detail_full phrase_next_column_detail_column \
-  auxdata_read_back auxdata_freed_with_clear_0 auxdata_freed_with_clear_1; do
+  auxdata_library_memory auxdata_read_back auxdata_freed_with_clear_0 auxdata_freed_with_clear_1; do
   o=$(answer orig1 "$c") x=$(answer ox1 "$c")
   if [ "$o" != "$(answer orig2 "$c")" ] || [ "$x" != "$(answer ox2 "$c")" ]; then v=FLAKY
   elif [ "$o" = "$x" ]; then v=SAME
