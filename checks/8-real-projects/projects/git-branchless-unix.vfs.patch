@@ -1,0 +1,14 @@
+The database is opened with the VFS "unix", which locks the file as SQLite does. With
+ox-sqlite the default VFS keeps other processes out ("One process per database file" in its
+docs/ox-rusqlite.md, which names this way for a database that is not in WAL mode). With the
+original SQLite on Linux "unix" is the default VFS: nothing changes there.
+
+diff --git a/git-branchless-lib/src/git/repo.rs b/git-branchless-lib/src/git/repo.rs
+index 166f7e2..cf12893 100644
+--- a/git-branchless-lib/src/git/repo.rs
++++ b/git-branchless-lib/src/git/repo.rs
+@@ -667,3 +667,3 @@ impl Repo {
+         let path = dir.join("db.sqlite3");
+-        let conn = rusqlite::Connection::open(&path).map_err(|err| Error::OpenDatabase {
++        let conn = rusqlite::Connection::open_with_flags_and_vfs(&path, rusqlite::OpenFlags::default(), "unix").map_err(|err| Error::OpenDatabase {
+             source: err,

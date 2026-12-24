@@ -1,0 +1,14 @@
+The database is opened with the VFS "unix", which locks the file as SQLite does. With
+ox-sqlite the default VFS keeps other processes out ("One process per database file" in its
+docs/ox-rusqlite.md, which names this way for a database that is not in WAL mode). With the
+original SQLite on Linux "unix" is the default VFS: nothing changes there.
+
+diff --git a/src/workspace/global_cache_tracker.rs b/src/workspace/global_cache_tracker.rs
+index 674705c..fc0631c 100644
+--- a/src/workspace/global_cache_tracker.rs
++++ b/src/workspace/global_cache_tracker.rs
+@@ -364,3 +364,3 @@ impl GlobalCacheTracker {
+         let db_path = gctx.assert_package_cache_locked(CacheLockMode::DownloadExclusive, &db_path);
+-        let mut conn = Connection::open(db_path)?;
++        let mut conn = Connection::open_with_flags_and_vfs(db_path, rusqlite::OpenFlags::default(), "unix")?;
+         conn.pragma_update(None, "foreign_keys", true)?;
