@@ -79,7 +79,7 @@ as() { # COMMAND...: as that user, with nothing of this job's environment
     PATH="$work/bin:$work/rustup/toolchains/$TOOLCHAIN-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin" \
     CARGO_NET_RETRY=10 CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
     RUST_BACKTRACE=0 SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1 SQLITE3_LIB_DIR="$work/lib" SQLITE3_INCLUDE_DIR="$work/include" \
-    ${ENVIRONMENT[@]+"${ENVIRONMENT[@]}"} sh -c 'umask 022; exec "$@"' sh "$@"
+    ${ENVIRONMENT[@]+"${ENVIRONMENT[@]}"} sh -c 'umask 022; exec env "$@"' sh "$@"
 }
 cd "$work"
 as rustup toolchain install "$TOOLCHAIN" --profile minimal --component rustfmt --no-self-update >/dev/null 2>&1

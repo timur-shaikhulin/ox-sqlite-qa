@@ -1,4 +1,7 @@
-r2d2_sqlite
-refinery
-rusqlite_migration
-trane
+speed-ddl
+kache
+tgrep
+encore
+agent-of-empires
+rustgis
+pnpm
