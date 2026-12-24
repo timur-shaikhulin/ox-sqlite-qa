@@ -1,0 +1,8 @@
+[package]
+name = "core-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# part.sh appends the `ox-sqlite` dependency; the original is linked by build.rs

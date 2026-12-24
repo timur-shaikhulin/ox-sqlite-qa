@@ -1,0 +1,16 @@
+[package]
+name = "waits-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[features]
+# The cases with sessions, and those of a program built with rusqlite's
+# `unlock_notify`: part.sh builds each with the same feature of rusqlite.
+with_session = []
+with_unlock_notify = []
+
+# part.sh appends the `rusqlite` dependency: rusqlite over the original
+# SQLite, or ox-rusqlite under the same name. The source is the same.
+[dependencies]
