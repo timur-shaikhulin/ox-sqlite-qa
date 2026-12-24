@@ -1,4 +1,4 @@
-"""standin.py orig|ox version:V|path:DIR OUT CONFIG   (in the folder of the project's Cargo.lock)
+"""standin.py orig|ox version:V|path:DIR OUT CONFIG [FEATURE...]   (in the folder of the project's Cargo.lock)
 
 Makes OUT/VERSION/, a crate named rusqlite that passes on every item of the
 inner crate, for each version of rusqlite in the project's Cargo.lock, and
@@ -10,11 +10,13 @@ unpacked into OUT), since cargo refuses two such near versions from crates.io.
 Its features are those of the project's rusqlite. Each turns on the inner
 crate's feature of the same name. "bundled" is "modern_sqlite", since the
 engine is not built by the crate, and what the inner crate does not have is
-accepted and named in the output.
+accepted and named in the output. FEATURE: one of ox-rusqlite's own to turn
+on (the original's side has none of them).
 """
 import json, os, pathlib, re, subprocess, sys, tomllib, urllib.request, io, tarfile
 
 engine, inner, out, config_file = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4])
+own_features = sys.argv[5:] if engine == "ox" else []
 kind, _, where = inner.partition(":")
 
 
@@ -88,6 +90,9 @@ for version in versions:
     (folder / "src/lib.rs").write_text("pub use inner::*;\n")
     # What older versions always had and 0.38 made optional
     always = [f for f in ("cache", "fallible_uint") if f in inner_features] if tuple(map(int, version.split(".")[:2])) < (0, 38) else []
+    if missing := set(own_features) - inner_features:
+        raise SystemExit(f"ox-rusqlite has no feature {missing}")
+    always += own_features
     def write(v):
         (folder / "Cargo.toml").write_text(
             f'[package]\nname = "rusqlite"\nversion = "{v}"\nedition = "2021"\n\n[workspace]\n\n[lib]\ndoctest = false\n\n'
