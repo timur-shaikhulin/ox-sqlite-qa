@@ -215,7 +215,7 @@ fn main() {
             while begin.elapsed() < Duration::from_secs(9) {
                 i += 1;
                 // (a row counts when another transaction has read it back)
-                let said = shell(db, &format!("PRAGMA synchronous=OFF; INSERT INTO t VALUES ({i}, 0); SELECT 'has ' || x FROM t WHERE x={i}"));
+                let said = shell(db, &format!("INSERT INTO t VALUES ({i}, 0); SELECT 'has ' || x FROM t WHERE x={i}"));
                 if said == format!("has {i}") { committed.push(i) }
             }
             readers.into_iter().for_each(|mut r| drop(r.wait()));
@@ -329,23 +329,22 @@ fn main() {
             println!("the other program was told that its row is committed: {}", other == "committed");
             println!("a commit was lost: {} ({who})", other == "committed" && !who.contains("theirs"));
         }
-        // Several processes, all read-only, without a busy timeout.
+        // Two processes, both read-only, one without a busy timeout, in rounds
+        // of 10 s until it is refused once. (a race)
         "readers-refuse-each-other" => {
             fill(db, "a");
-            let busy = |c: &Connection| {
-                c.busy_timeout(Duration::ZERO).unwrap();
-                let begin = Instant::now();
-                let mut n = 0;
-                while begin.elapsed() < Duration::from_secs(9) {
-                    n += matches!(number(c, "SELECT id FROM t LIMIT 1"), Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)) as u32;
+            let c = read_only(db);
+            c.busy_timeout(Duration::ZERO).unwrap();
+            let (begin, mut n, mut all) = (Instant::now(), 0, 0);
+            while n == 0 && begin.elapsed() < Duration::from_secs(80) {
+                let mut other = child("poll", db);
+                while other.try_wait().unwrap().is_none() {
+                    all += 1;
+                    n += matches!(number(&c, "SELECT id FROM t LIMIT 1"), Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)) as u32;
                 }
-                n
-            };
-            let all: Vec<_> = (0..3).map(|_| child("poll", db)).collect();
-            let n = busy(&read_only(db));
-            all.into_iter().for_each(|mut c| drop(c.wait()));
+            }
             println!("nobody writes; a reader was told \"database is locked\": {}", n > 0);
-            eprintln!("NOTE {n} times");
+            eprintln!("NOTE {n} of {all} reads");
         }
         // $OTHER_BUILD is this program with another feature of the crate; the
         // first ends with its connection open.

@@ -33,9 +33,7 @@ the other program: 2
 ```
 [backup-restored-after-kill]
 the backup has 500 rows of monday; in the file: monday 24, sunday 476
-integrity_check: *** in database main ***
-Tree 2 page 2 cell 123: Rowid 496 out of order
-... (100 such lines)
+integrity_check: the file is damaged
 the file is the backup: false
 [killed-while-new]
 the other program: 2
