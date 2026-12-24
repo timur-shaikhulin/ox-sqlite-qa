@@ -63,11 +63,11 @@ fn copy(from: &Connection, mut to: Connection) -> Result<i64> {
 }
 
 /// `changes()` and `total_changes()` of `b` before and after `sql`, which
-/// fails before it runs, since another connection dropped the table.
-fn counts(b: &Connection, sql: &str, drop: impl FnOnce() -> Result<()>) -> Result<String> {
+/// fails before it runs, because of what `other` does in another connection.
+fn counts(b: &Connection, sql: &str, other: impl FnOnce() -> Result<()>) -> Result<String> {
     b.execute("INSERT INTO kept VALUES (1),(2),(3)", [])?;
     let before = (b.changes(), b.total_changes());
-    drop()?;
+    other()?;
     let e = match b.execute(sql, []) {
         Ok(_) => return Ok("setup: it did not fail".into()),
         Err(e) => e,
@@ -92,13 +92,34 @@ fn run(case: &str, dir: &str) -> Result<String> {
         "counts_after_dropped_table_beside_reader" => {
             let (a, b) = two()?;
             let r = Connection::open(file("a.db"))?;
-            a.execute_batch("PRAGMA journal_mode=WAL")?;
-            let s = counts(&b, INSERT, || {
+            counts(&b, INSERT, || {
                 a.execute_batch("DROP TABLE gone")?;
                 r.execute_batch("BEGIN; SELECT * FROM kept")
-            })?;
-            drop(r);
-            s
+            })?
+        }
+        "counts_after_dropped_column_beside_reader" => {
+            let (a, b) = two()?;
+            a.execute_batch("ALTER TABLE gone ADD COLUMN y")?;
+            let r = Connection::open(file("a.db"))?;
+            counts(&b, "INSERT INTO gone(y) VALUES (1)", || {
+                a.execute_batch("ALTER TABLE gone DROP COLUMN y")?;
+                r.execute_batch("BEGIN; SELECT * FROM kept")
+            })?
+        }
+        "counts_after_locked_by_writer" => {
+            let (a, b) = two()?;
+            b.busy_timeout(std::time::Duration::from_millis(20))?;
+            counts(&b, INSERT, || a.execute_batch("BEGIN IMMEDIATE"))?
+        }
+        "counts_after_locked_by_writer_and_busy_handler" => {
+            let (a, mut b) = two()?;
+            b.busy_handler(Some(|n| n < 10))?;
+            counts(&b, INSERT, || a.execute_batch("BEGIN IMMEDIATE"))?
+        }
+        "counts_after_locked_by_reader" => {
+            let (a, b) = two()?;
+            b.busy_timeout(std::time::Duration::from_millis(20))?;
+            counts(&b, INSERT, || a.execute_batch("BEGIN; SELECT * FROM kept"))?
         }
         "counts_after_dropped_table_with_busy_handler" => {
             let (a, mut b) = two()?;

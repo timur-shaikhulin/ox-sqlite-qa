@@ -84,7 +84,9 @@ one() { # CASE: its line of the table, in a file of its own
 
 cases="control_version
   counts_after_dropped_table counts_after_dropped_table_beside_reader
-  counts_after_dropped_table_with_busy_handler counts_after_dropped_table_attached"
+  counts_after_dropped_table_with_busy_handler counts_after_dropped_table_attached
+  counts_after_dropped_column_beside_reader counts_after_locked_by_writer
+  counts_after_locked_by_writer_and_busy_handler counts_after_locked_by_reader"
 times="time_rows_inside time_rows_integer time_rows_text time_rows_four_columns
   time_localtime
   time_backup_memory_to_memory time_backup_file_to_memory time_backup_file_to_file"
