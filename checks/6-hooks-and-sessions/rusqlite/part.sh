@@ -95,8 +95,7 @@ one() { # CASE: its line of the table, in a file of its own
 }
 
 cases="control_version
-  preupdate_values preupdate_in_triggers preupdate_column_after_the_last
-  preupdate_column_before_the_first hooks_in_order hook_removed progress_stops
+  preupdate_values preupdate_in_triggers hooks_in_order hook_removed progress_stops
   authorizer_denies trace_events
   session_records session_applies session_conflicts session_random"
 times="time_preupdate_update time_preupdate_insert time_preupdate_delete

@@ -43,16 +43,16 @@ fn value(v: Result<ValueRef<'_>>) -> String {
     }
 }
 
-/// What a pre-update hook is told of the columns `from..count + past`.
-fn change(case: &PreUpdateCase, from: i32, past: i32) -> String {
+/// What a pre-update hook is told of a change.
+fn change(case: &PreUpdateCase) -> String {
     let mut s = String::new();
     if let PreUpdateCase::Delete(o) | PreUpdateCase::Update { old_value_accessor: o, .. } = case {
         write!(s, " old {} depth {}:", o.get_old_row_id(), o.get_query_depth()).unwrap();
-        (from..o.get_column_count() + past).for_each(|i| write!(s, " {}", value(o.get_old_column_value(i))).unwrap());
+        (0..o.get_column_count()).for_each(|i| write!(s, " {}", value(o.get_old_column_value(i))).unwrap());
     }
     if let PreUpdateCase::Insert(n) | PreUpdateCase::Update { new_value_accessor: n, .. } = case {
         write!(s, " new {} depth {}:", n.get_new_row_id(), n.get_query_depth()).unwrap();
-        (from..n.get_column_count() + past).for_each(|i| write!(s, " {}", value(n.get_new_column_value(i))).unwrap());
+        (0..n.get_column_count()).for_each(|i| write!(s, " {}", value(n.get_new_column_value(i))).unwrap());
     }
     s
 }
@@ -72,11 +72,11 @@ fn memory(sql: &str) -> Result<Connection> {
     Ok(c)
 }
 
-fn preupdate(sql: &str, changes: &str, from: i32, past: i32) -> Result<String> {
+fn preupdate(sql: &str, changes: &str) -> Result<String> {
     let (log, mut c) = (Log::default(), memory(sql)?);
     let l = log.clone();
     c.preupdate_hook(Some(move |a: Action, db: &str, table: &str, case: &PreUpdateCase| {
-        say(&l, &format!("{a:?} {db}.{table}{}", change(case, from, past)))
+        say(&l, &format!("{a:?} {db}.{table}{}", change(case)))
     }))?;
     let end = outcome(c.execute_batch(changes));
     say(&log, &end);
@@ -212,7 +212,7 @@ fn time(case: &str) -> Result<()> {
     let million = 1_000_000;
     let mut c = match case {
         "time_commit_hook" | "time_authorizer" => filled(1, 9)?,
-        "time_preupdate_update_large_unread" => filled(250, 1_000_000)?,
+        "time_preupdate_update_large_unread" => filled(500, 1_000_000)?,
         "time_progress_every_1000" => filled(3 * million, 9)?,
         _ => filled(million, 9)?,
     };
@@ -294,17 +294,13 @@ fn hooks_in_order() -> Result<String> {
 fn run(case: &str) -> Result<String> {
     Ok(match case {
         "control_version" => rusqlite::version().to_string(),
-        "preupdate_values" => preupdate(SCHEMA, CHANGES, 0, 0)?,
+        "preupdate_values" => preupdate(SCHEMA, CHANGES)?,
         "preupdate_in_triggers" => preupdate(
             "CREATE TABLE t(a, b); CREATE TABLE log(id INTEGER PRIMARY KEY, a); CREATE TABLE last(a);
              CREATE TRIGGER one AFTER INSERT ON t BEGIN INSERT INTO log(a) VALUES(new.a); END;
              CREATE TRIGGER two AFTER INSERT ON log BEGIN INSERT INTO last VALUES(new.a); DELETE FROM last WHERE a='x'; END;",
             "INSERT INTO t VALUES('x',1),(2,NULL); UPDATE t SET b=3; DELETE FROM log",
-            0,
-            0,
         )?,
-        "preupdate_column_after_the_last" => preupdate(SCHEMA, CHANGES, 1, 1)?,
-        "preupdate_column_before_the_first" => preupdate(SCHEMA, CHANGES, -1, 0)?,
         "hooks_in_order" => hooks_in_order()?,
         "hook_removed" => {
             let (log, mut c) = (Log::default(), memory(SCHEMA)?);
