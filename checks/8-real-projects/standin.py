@@ -107,18 +107,34 @@ config_file.write_text("\n".join(config) + "\n")
 
 def still_there(version):
     lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
-    return any(p["name"] == "rusqlite" and p["version"] == version and "source" in p for p in lock["package"])
+    # (the locked one, or the next one of its line, which cargo takes if the stand-in does not fit)
+    line = version.rsplit(".", 1)[0] + "."
+    return any(p["name"] == "rusqlite" and p["version"].startswith(line) and "source" in p for p in lock["package"])
+
+
+def update(version):
+    """Puts the stand-in into Cargo.lock. The inner crate's own dependencies may
+    need a newer version of a package than the locked one: that one is updated too."""
+    packages = [f"rusqlite@{version}"]
+    while True:
+        r = subprocess.run(["cargo", "update"] + [x for p in packages for x in ("-p", p)], capture_output=True, text=True)
+        old = re.findall(r"previously selected package `(\S+) v([^`\s]+)", r.stderr)
+        more = [f"{n}@{v}" for n, v in old if n != "rusqlite" and f"{n}@{v}" not in packages]
+        if r.returncode == 0 or not more or len(packages) > 12:
+            if len(packages) > 1:
+                print("updated too:", ", ".join(packages[1:]))
+            return r
+        packages += more
 
 
 for version, wide, write in wanted:
     before = pathlib.Path("Cargo.lock").read_bytes()
-    cargo = ["cargo", "update", "-p", f"rusqlite@{version}"]
-    r = subprocess.run(cargo, capture_output=True, text=True)
+    r = update(version)
     if r.returncode != 0 or still_there(version):  # a requirement like "=0.41.1"
         print(r.stderr.strip()[-1500:])
         pathlib.Path("Cargo.lock").write_bytes(before)
         write(version)
-        r = subprocess.run(cargo, capture_output=True, text=True)
+        r = update(version)
     print(r.stderr.strip()[-3000:])
     if r.returncode != 0:
         raise SystemExit("cargo did not take the stand-in")

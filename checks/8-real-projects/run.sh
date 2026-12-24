@@ -82,7 +82,7 @@ as() { # COMMAND...: as that user, with nothing of this job's environment
     ${ENVIRONMENT[@]+"${ENVIRONMENT[@]}"} "$@"
 }
 cd "$work"
-as rustup toolchain install "$TOOLCHAIN" --profile minimal --no-self-update >/dev/null 2>&1
+as rustup toolchain install "$TOOLCHAIN" --profile minimal --component rustfmt --no-self-update >/dev/null 2>&1
 
 echo "== $SHARD: $REPO at $COMMIT, $(as rustc --version)"
 case $REPO in *://*) url=$REPO ;; *) url=https://github.com/$REPO ;; esac
