@@ -59,7 +59,7 @@ fn fill(db: &str, v: &str) {
     )).unwrap();
 }
 fn integrity(c: &Connection) -> String {
-    say(c.query_row("PRAGMA integrity_check", [], |r| r.get(0)))
+    say(c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)))
 }
 fn how_many(c: &Connection, v: &str) -> String {
     say(number(c, &format!("SELECT count(*) FROM t WHERE v='{v}'")))
