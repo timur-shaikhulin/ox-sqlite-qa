@@ -1,4 +1,8 @@
-r2d2_sqlite
-refinery
+destructive_command_guard
+garage
+hickory-dns
+kanidm
+lrclib
+sea-orm
+toasty
 rusqlite_migration
-trane
