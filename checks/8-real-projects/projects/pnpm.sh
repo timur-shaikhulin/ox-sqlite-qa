@@ -7,3 +7,6 @@ TOOLCHAIN=1.100.1
 ARGS=(-p pnpm-store-dir)
 # The crate itself asks for libsqlite3-sys with "bundled"; this makes it link the original's library instead.
 ENVIRONMENT=(LIBSQLITE3_SYS_USE_PKG_CONFIG=1)
+prepare() { # the direct dependency on libsqlite3-sys has no use beside ox-rusqlite, and the project's lint refuses such ones
+  sed -i 's/^unused_dependencies = "deny"/unused_dependencies = "allow"/' Cargo.toml
+}
