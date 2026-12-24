@@ -1,0 +1,3 @@
+# one runner each (see run.sh)
+rusqlite
+fts5
