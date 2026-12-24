@@ -53,7 +53,7 @@ SQLITE3_LIB_DIR="$work/lib" SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1 \
   CARGO_TARGET_DIR="$work/target-orig" \
   timeout -k 10 600 cargo build --release --manifest-path "$work/probe-orig/Cargo.toml"
 CARGO_TARGET_DIR="$work/target-ox" \
-  timeout -k 10 900 cargo build --release --features ox --manifest-path "$work/probe-ox/Cargo.toml"
+  timeout -k 10 900 cargo build --release --manifest-path "$work/probe-ox/Cargo.toml"
 QA_ORIG_LIB_DIR="$root/build/orig" CARGO_TARGET_DIR="$work/target-ox" \
   timeout -k 10 900 cargo build --release --manifest-path "$work/probe-api/Cargo.toml"
 orig="$work/target-orig/release/shm-probe"

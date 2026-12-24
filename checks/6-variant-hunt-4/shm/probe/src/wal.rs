@@ -3,12 +3,8 @@
 //! one. For the original they are connections like any others.
 use crate::util::*;
 use rusqlite::backup::Backup;
-#[cfg(not(feature = "ox"))]
 use rusqlite::hooks::Wal;
 use rusqlite::wal::CheckpointMode;
-// the replacement keeps this type in another module
-#[cfg(feature = "ox")]
-use rusqlite::wal::Wal;
 use rusqlite::{Connection, Result};
 use std::io::Read;
 use std::sync::{Arc, Mutex};

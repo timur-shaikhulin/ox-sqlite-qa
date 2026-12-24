@@ -216,7 +216,7 @@ pub fn case(name: &str, db: &str) -> Result<Option<String>> {
         "time_long_batch" => {
             let c = connect(db)?;
             c.execute_batch("CREATE TABLE t(x)")?;
-            let sql = format!("BEGIN;{}COMMIT", "INSERT INTO t VALUES(1);".repeat(8000));
+            let sql = format!("BEGIN;{}COMMIT", "INSERT INTO t VALUES(1);".repeat(20000));
             best(|| c.execute_batch(&sql))?
         }
         "time_prepare_with_collation_needed_and_authorizer" => {
