@@ -1,4 +1,13 @@
-r2d2_sqlite
-refinery
-rusqlite_migration
-trane
+bdk
+cdk
+encore
+findomain
+fsrs-rs
+halloy
+ic-rosetta-icp
+ic-rosetta-icrc1
+intelli-shell
+ldk-node
+lighthouse
+stacks-core
+zcash_client_sqlite
