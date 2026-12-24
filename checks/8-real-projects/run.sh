@@ -61,7 +61,7 @@ cp -r "$crates" "$work/ox-crates"
 cp "$here/standin.py" "$work/tools/"
 
 if [ -n "$APT" ]; then sudo -n apt-get update -qq || true; sudo -n apt-get install -y -qq $APT >/dev/null; fi
-curl -sSfL --retry 5 https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.114/cargo-nextest-0.9.114-x86_64-unknown-linux-gnu.tar.gz | tar xz -C "$work/bin"
+curl -sSfL --retry 5 https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-unknown-linux-gnu.tar.gz | tar xz -C "$work/bin"
 cp "$(realpath "$(command -v rustup)")" "$work/bin/rustup"
 # The header is only read for rusqlite's session feature; it is the one of
 # the libsqlite3-sys whose SQLite has the original's version.
@@ -79,7 +79,7 @@ as() { # COMMAND...: as that user, with nothing of this job's environment
     PATH="$work/bin:$work/rustup/toolchains/$TOOLCHAIN-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin" \
     CARGO_NET_RETRY=10 CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
     RUST_BACKTRACE=0 SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1 SQLITE3_LIB_DIR="$work/lib" SQLITE3_INCLUDE_DIR="$work/include" \
-    ${ENVIRONMENT[@]+"${ENVIRONMENT[@]}"} "$@"
+    ${ENVIRONMENT[@]+"${ENVIRONMENT[@]}"} sh -c 'umask 022; exec "$@"' sh "$@"
 }
 cd "$work"
 as rustup toolchain install "$TOOLCHAIN" --profile minimal --component rustfmt --no-self-update >/dev/null 2>&1
