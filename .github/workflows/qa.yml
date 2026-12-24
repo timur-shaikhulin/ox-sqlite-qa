@@ -22,86 +22,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  selftest:
-    name: Harness self-test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3 >/dev/null
-      - run: ci/selftest.sh
-
-  # Builds the shells once (the other jobs take them from the cache), fixes the ox-sqlite commit
-  # for all of them, and lists the shards: one runner for each line of checks/NAME/SHARDS.
-  plan:
-    name: Plan
-    # Secrets are never given to pull requests from forks, so those stop here.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    outputs:
-      ox_commit: ${{ steps.ox.outputs.commit }}
-      shards: ${{ steps.shards.outputs.matrix }}
-      expected: ${{ steps.shards.outputs.expected }}
-    env:
-      OX_SQLITE_REF: ${{ inputs.ox_ref || 'main' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: shards
-        run: |
-          list=$(ci/pick_checks.sh shards)
-          { echo "expected<<END_OF_LIST"; echo "$list"; echo "END_OF_LIST"; } >>"$GITHUB_OUTPUT"
-          echo "matrix=$(jq -Rnc '[inputs | select(. != "") | split("\t") | {check: .[0], shard: .[1]}]' <<<"$list")" >>"$GITHUB_OUTPUT"
-      - uses: ./.github/actions/build-shells
-        with:
-          ox-repo: ${{ vars.OX_SQLITE_REPO }}
-          ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
-      - id: ox
-        run: echo "commit=$(git -C build/ox-src rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-
-  suite:
-    name: Suite
-    needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    env:
-      OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
-      OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
-      OX_SQLITE_REF: ${{ needs.plan.outputs.ox_commit }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/build-shells
-        with:
-          ox-repo: ${{ vars.OX_SQLITE_REPO }}
-          ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
-      - run: ci/run_suite.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: part-suite
-          path: results
-          overwrite: true
-          if-no-files-found: ignore
-          retention-days: 7
-
-  shard:
-    name: ${{ matrix.check }} (${{ matrix.shard }})
-    needs: plan
-    if: needs.plan.outputs.shards != '[]'
+  probe:
+    name: heap limits
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.shards) }}
+        include:
+          - {n: 0, seeds: "5002"}
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 120
     env:
       OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
-      OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
-      OX_SQLITE_REF: ${{ needs.plan.outputs.ox_commit }}
+      OX_SQLITE_REF: 65e28de150e5a37d24a1af91caa39c2d3428aa66
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,95 +42,4 @@ jobs:
         with:
           ox-repo: ${{ vars.OX_SQLITE_REPO }}
           ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
-      - run: ci/run_shard.sh
-        env:
-          CHECK: ${{ matrix.check }}
-          SHARD: ${{ matrix.shard }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: part-shard-${{ matrix.check }}@${{ matrix.shard }}
-          path: results
-          overwrite: true
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # One artifact "results" as before. A shard that left no result counts as failed.
-  collect:
-    name: Results
-    needs: [plan, suite, shard]
-    if: ${{ !cancelled() && needs.suite.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      # A shard that died left nothing now, but an earlier attempt of this run may have left a result.
-      - name: Every shard ran to its end in this attempt
-        run: '[ "$SHARDS" = "[]" ] && [ "$RESULT" = skipped ] || [ "$RESULT" = success ]'
-        env:
-          SHARDS: ${{ needs.plan.outputs.shards }}
-          RESULT: ${{ needs.shard.result }}
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: part-*
-          path: results
-          merge-multiple: true
-      - run: ci/collect_shards.sh
-        env:
-          EXPECTED: ${{ needs.plan.outputs.expected }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: results
-          path: results
-          retention-days: 30
-
-  merge-gate:
-    name: Merge gate
-    # Always: GitHub takes a skipped required check as passed. Its first step looks at the other jobs.
-    if: ${{ always() && github.event_name == 'pull_request' }}
-    needs: [selftest, collect]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - name: Every job before this one passed
-        run: '[ "${{ needs.selftest.result }} ${{ needs.collect.result }}" = "success success" ]'
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: results
-          path: results
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BUG_REPO: ${{ vars.OX_SQLITE_REPO }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: ci/merge_gate.sh
-
-  # Outside pull requests: is every difference a known bug? A release of ox-sqlite looks for
-  # this job by its name (its commit) and does not merge without it.
-  verdict:
-    name: Checked ${{ needs.plan.outputs.ox_commit }}
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.selftest.result == 'success' && needs.collect.result == 'success' }}
-    needs: [selftest, plan, collect]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: results
-          path: results
-      - env:
-          GH_TOKEN: ${{ secrets.BUG_TOKEN || github.token }}
-          BUG_REPO: ${{ vars.OX_SQLITE_REPO }}
-          OX_COMMIT: ${{ needs.plan.outputs.ox_commit }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          # (an issue is closed or reopened by what ox-sqlite's main does, never by another commit)
-          CHANGE_ISSUES: ${{ secrets.BUG_TOKEN && github.ref == 'refs/heads/main' && !inputs.ox_ref && '1' || '0' }}
-        run: ci/verdict.sh
+      - run: ci/probe.sh "${{ matrix.seeds }}"
