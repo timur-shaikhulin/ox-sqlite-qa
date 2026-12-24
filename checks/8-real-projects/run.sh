@@ -30,7 +30,7 @@ mkdir -p "$RESULTS_DIR/all"
 RESULTS_DIR=$(cd "$RESULTS_DIR" && pwd)
 
 # What a project's file may set
-REPO="" COMMIT="" TOOLCHAIN=stable APT="" SUBMODULES=0
+REPO="" COMMIT="" TOOLCHAIN=1.101.0 APT="" SUBMODULES=0
 DIR=.                    # the workspace to test, inside the repository
 ARGS=()                  # which packages, features and tests (cargo nextest run)
 FILTER=""                # a nextest filter expression
