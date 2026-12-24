@@ -65,7 +65,8 @@ fn copy(from: &Connection, mut to: Connection) -> Result<i64> {
 /// `changes()` and `total_changes()` of `b` before and after `sql`, which
 /// fails before it runs, because of what `other` does in another connection.
 fn counts(b: &Connection, sql: &str, other: impl FnOnce() -> Result<()>) -> Result<String> {
-    b.execute("INSERT INTO kept VALUES (1),(2),(3)", [])?;
+    b.execute("INSERT INTO kept VALUES (1),(2),(3),(4),(5)", [])?;
+    b.execute("INSERT INTO kept VALUES (6),(7),(8)", [])?;
     let before = (b.changes(), b.total_changes());
     other()?;
     let e = match b.execute(sql, []) {
