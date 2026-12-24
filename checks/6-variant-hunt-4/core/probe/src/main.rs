@@ -988,10 +988,10 @@ fn timed<E: Engine>(case: &str) -> String {
     let sql = match case {
         // dates past the last change of a slim file, and all over
         "time_localtime" => format!(
-            "{count}600000) SELECT sum(unixepoch(i*3541,'unixepoch','localtime')) FROM c"
+            "{count}3000000) SELECT sum(unixepoch(i*3541,'unixepoch','localtime')) FROM c"
         ),
         "time_utc" => {
-            format!("{count}200000) SELECT sum(unixepoch(i*10007,'unixepoch','utc')) FROM c")
+            format!("{count}1000000) SELECT sum(unixepoch(i*10007,'unixepoch','utc')) FROM c")
         }
         "time_strings_of_many_sizes" | "time_strings_of_many_sizes_after_gaps" => format!(
             "{count}300000) SELECT sum(length(replace(printf('%.*c',(i*7919)%20011,'x'),'y','z')||i)) FROM c"

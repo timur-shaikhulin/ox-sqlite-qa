@@ -51,7 +51,7 @@ made = {
     # damaged: glibc has UTC for some of them, and rules it can still use
     "more_standard_marks_than_types": part(b"\0", 4, std=b"\0\0"),
     "more_universal_marks_than_types": part(b"\0", 4, std=b"\0", ut=b"\0\0"),
-    "no_types": part(b"\0", 4, types=()),
+    # (a file with no types at all is left out: the C library crashes on it)
     "type_not_there": part(b"\0", 4, changes=[(SPRING, 3)]),
     "type_neither_summer_nor_not": part(b"\0", 4, types=((3600, 2, 0),)),
     "name_behind_the_names": part(b"\0", 4, types=((3600, 0, 9),)),
