@@ -82,7 +82,8 @@ fn role(role: &str, db: &str) {
         "read" | "open-and-read" => return println!("{}", say(number(&c, "SELECT count(*) FROM t"))),
         "poll" => {
             let begin = Instant::now();
-            while begin.elapsed() < Duration::from_secs(10) {
+            let time = env::var("POLL_MS").map_or(10_000, |v| v.parse().unwrap());
+            while begin.elapsed() < ms(time) {
                 let _ = number(&c, "SELECT count(*) FROM t");
             }
             return;
@@ -188,23 +189,25 @@ fn main() {
         // After a kill, programs that may only read try to: what is left must
         // still be repaired by the next one that may write. (rounds: a race)
         "killed-then-readers" => {
-            let begin = Instant::now();
-            let mut lost = false;
-            while begin.elapsed() < Duration::from_secs(40) && !lost {
+            env::set_var("POLL_MS", "30");
+            let (mut lost, mut left) = (0, String::new());
+            for _ in 0..100 {
                 for end in ["", "-journal", "-journal-ox"] {
                     let _ = fs::remove_file(format!("{db}{end}"));
                 }
                 fill(db, "committed");
                 killed(ready("updates", db));
-                let all: Vec<_> = (0..6).map(|_| child("poll", db)).collect();
+                let all: Vec<_> = (0..2).map(|_| child("poll", db)).collect();
                 all.into_iter().for_each(|mut c| drop(c.wait()));
                 let c = Connection::open(db).unwrap();
-                lost = how_many(&c, "committed") != "500";
-                if lost {
-                    println!("committed {}, never committed {}", how_many(&c, "committed"), how_many(&c, "never committed"));
+                let good = how_many(&c, "committed");
+                if good != "500" {
+                    lost += 1;
+                    left = format!(", at the last one committed {good}, never committed {}", how_many(&c, "never committed"));
                 }
             }
-            println!("committed rows were lost: {lost}");
+            println!("after 100 kills, committed rows were lost: {}", lost > 0);
+            eprintln!("NOTE lost after {lost} of 100 kills{left}");
         }
         // A program that writes with SQLite's own library, while this one's
         // read-only connections read. (many tries: a race)

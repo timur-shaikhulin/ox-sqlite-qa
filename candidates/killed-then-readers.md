@@ -10,23 +10,22 @@ On Linux, after a kill in a transaction, processes that only read can delete the
 
 ## Minimal reproduction
 
-A table with 500 rows "committed"; a program is killed in a transaction that has written a part of its changes to the file. (The probe sets `PRAGMA cache_size=10`, so that 500 rows are enough to write to the file before the `COMMIT`. With the default cache it takes a larger transaction, or a kill during the `COMMIT`.) Six processes then try to read the file, again and again for 10 seconds, each by a connection opened read-only: they may not repair the file, and get an error. Afterwards one connection that may write opens it. This is one round; the case ends after 40 seconds or when rows are lost.
+A table with 500 rows "committed"; a program is killed in a transaction that has written a part of its changes to the file. (The probe sets `PRAGMA cache_size=10`, so that 500 rows are enough to write to the file before the `COMMIT`. With the default cache it takes a larger transaction, or a kill during the `COMMIT`.) Two processes, started together, then try to read the file for 30 ms, each by a connection opened read-only: they may not repair the file, and get an error. Afterwards one connection that may write opens it. The case does this 100 times.
 
-It is a race. In the CI job rows were lost in both runs of the case with ox-sqlite, within about four rounds, and in none with the original.
+Most kills lose data here. In the CI run linked below, with rounds of the same kind for 120 seconds: ox-sqlite 2826 of 2914 kills and, in the second run, 2758 of 2863; the original none of 3131 and 3150. With six readers it was 599 of 2741, with three that read for 200 ms 276 of 486.
 
 Kept as `checks/6-file-locking/repro/killed-then-readers.sh`; the case `killed-then-readers` of `checks/6-file-locking/probe/src/main.rs` is the whole program. It is built with rusqlite 0.43.0 over SQLite 3.55.0 and with ox-rusqlite without `byte_range_locks`. "The other program" is SQLite's own shell.
 
 ## Expected (original SQLite)
 
 ```
-committed rows were lost: false
+after 100 kills, committed rows were lost: false
 ```
 
 ## Actual (ox-sqlite)
 
 ```
-committed 28, never committed 472
-committed rows were lost: true
+after 100 kills, committed rows were lost: true
 ```
 
 ## Why a user would hit this
