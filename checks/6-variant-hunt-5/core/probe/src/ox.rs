@@ -652,7 +652,10 @@ impl Api for Library<'_> {
     }
     fn get_table(&mut self, db: H, sql: &[u8]) -> String {
         match self.sqlite3_get_table(db_of(db), sql) {
-            Err(e) => format!("err {} {}", e.code, message(e)),
+            Err(e) => {
+                let code = e.code;
+                format!("err {} {}", code, message(e))
+            }
             Ok((v, r, c)) => {
                 let v: Vec<String> = v.unwrap_or_default().into_iter().map(owned).collect();
                 format!("{r}x{c}[{}]", v.join("|"))

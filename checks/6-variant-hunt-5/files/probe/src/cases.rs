@@ -707,7 +707,7 @@ pub fn run(case: &str, dir: &str) -> Result<String> {
         "readonly_shm_long_log" => {
             let made = make(db, true);
             let a = open(db)?;
-            let mut out = vec![made, sql(&a, "PRAGMA wal_autocheckpoint=0")];
+            let mut out = vec![made, sql(&a, "PRAGMA wal_autocheckpoint=0"), insert(&a)];
             let m = attached(ro_shm)?;
             out.push(get(&m, ATTACHED));
             out.push(sql(

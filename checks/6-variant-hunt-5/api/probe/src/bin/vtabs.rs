@@ -531,7 +531,9 @@ fn others(case: &str) -> Result<Option<String>> {
             ] {
                 v.push(rows(
                     &c,
-                    &format!("SELECT value, rowid FROM generate_series{args}"),
+                    &format!(
+                        "SELECT * FROM (SELECT value, rowid FROM generate_series{args}) LIMIT 20"
+                    ),
                 ));
             }
             v.join(" ; ")
