@@ -74,11 +74,12 @@ cp "$work"/libsqlite3-sys-0.41.0/sqlite3/sqlite3*.h "$work/include/"
 id tests >/dev/null 2>&1 || sudo -n useradd -m tests
 sudo -n chown -R tests "$work"
 as() { # COMMAND...: as that user, with nothing of this job's environment
+  # (the seed: tests that make random data get the same data in each run and with both engines)
   sudo -n -u tests env -i HOME=/home/tests USER=tests LANG=C.UTF-8 TERM=dumb CI=true \
     RUSTUP_HOME="$work/rustup" CARGO_HOME="$work/cargo" RUSTUP_TOOLCHAIN="$TOOLCHAIN" \
     PATH="$work/bin:$work/rustup/toolchains/$TOOLCHAIN-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin" \
     CARGO_NET_RETRY=10 CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
-    RUST_BACKTRACE=0 SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1 SQLITE3_LIB_DIR="$work/lib" SQLITE3_INCLUDE_DIR="$work/include" \
+    RUST_BACKTRACE=0 PROPTEST_RNG_SEED=20261224 SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1 SQLITE3_LIB_DIR="$work/lib" SQLITE3_INCLUDE_DIR="$work/include" \
     ${ENVIRONMENT[@]+"${ENVIRONMENT[@]}"} sh -c 'umask 022; exec env "$@"' sh "$@"
 }
 cd "$work"
