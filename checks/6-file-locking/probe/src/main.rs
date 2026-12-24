@@ -213,9 +213,10 @@ fn main() {
         // read-only connections read. (many tries: a race)
         "readers-beside-other-writer" => {
             Connection::open(db).unwrap().execute_batch("CREATE TABLE t(x INTEGER PRIMARY KEY, v)").unwrap();
+            env::set_var("POLL_MS", "41000");
             let readers: Vec<_> = (0..2).map(|_| child("poll", db)).collect();
             let (begin, mut i, mut committed) = (Instant::now(), 0, vec![]);
-            while begin.elapsed() < Duration::from_secs(9) {
+            while begin.elapsed() < Duration::from_secs(40) {
                 i += 1;
                 // (a row counts when another transaction has read it back)
                 let said = shell(db, &format!("INSERT INTO t VALUES ({i}, 0); SELECT 'has ' || x FROM t WHERE x={i}"));
