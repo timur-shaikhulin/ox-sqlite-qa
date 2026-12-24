@@ -102,14 +102,15 @@ engine_setup() { # ENGINE: a copy of the project whose rusqlite is the stand-in
     orig) inner="version:$ORIG_RUSQLITE" ;;
     ox) inner="path:$work/ox-crates/ox-rusqlite" ;;
   esac
-  as cp -r src "$1" && cd "$work/$1/$DIR" \
+  # (the settings are in a folder above the project: cargo gives no --config to nextest)
+  as mkdir "$1" && as cp -r src "$1/project" && cd "$work/$1/project/$DIR" \
     && { [ -f Cargo.lock ] || as cargo generate-lockfile; } \
-    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1"
+    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml"
 }
 cargo_in() { # ENGINE SECONDS COMMAND...: cargo with the stand-in in place
   local e=$1 limit=$2; shift 2
-  ( cd "$work/$e/$DIR" && as CARGO_TARGET_DIR="$work/target-$e" timeout -k 30 "$limit" \
-      cargo --config "$work/standin-$e/config.toml" "$@" )
+  ( cd "$work/$e/project/$DIR" && as CARGO_TARGET_DIR="$work/target-$e" timeout -k 30 "$limit" \
+      cargo "$@" )
 }
 for e in orig ox; do
   echo "== build with $e"
@@ -146,7 +147,7 @@ success-output = "never"
 status-level = "none"
 final-status-level = "none"
 [profile.qa.junit]
-path = "junit.xml"
+path = "$work/junit.xml"
 store-success-output = false
 store-failure-output = true
 T
@@ -155,12 +156,12 @@ run=(--profile qa --tool-config-file "qa:$work/nextest.toml" --no-tests fail)
 [ -z "$FILTER" ] || run+=(-E "$FILTER")
 for round in $(seq "$ROUNDS"); do
   for e in orig ox; do
-    as rm -f "$work/target-$e/nextest/qa/junit.xml"
+    as rm -f "$work/junit.xml"
     begin=$SECONDS rc=0
     cargo_in $e 5400 nextest run ${ARGS[@]+"${ARGS[@]}"} "${run[@]}" >"$RESULTS_DIR/run-$e-$round.log" 2>&1 || rc=$?
     grep -E '^ +Summary|^error' "$RESULTS_DIR/run-$e-$round.log" | head -5 || true
     echo "$e, round $round: exit $rc after $((SECONDS - begin)) s"
-    if ! cp "$work/target-$e/nextest/qa/junit.xml" "$RESULTS_DIR/$e-$round.xml" 2>/dev/null; then
+    if ! cp "$work/junit.xml" "$RESULTS_DIR/$e-$round.xml" 2>/dev/null; then
       tail -40 "$RESULTS_DIR/run-$e-$round.log"; echo "$e, round $round: no result of the tests"; exit 1
     fi
   done

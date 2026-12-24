@@ -1,10 +1,11 @@
-"""standin.py orig|ox version:V|path:DIR OUT   (in the folder of the project's Cargo.lock)
+"""standin.py orig|ox version:V|path:DIR OUT CONFIG   (in the folder of the project's Cargo.lock)
 
 Makes OUT/VERSION/, a crate named rusqlite that passes on every item of the
 inner crate, for each version of rusqlite in the project's Cargo.lock, and
-OUT/config.toml, which puts them in rusqlite's place. The version is the
-locked one, or MAJOR.MINOR.99 where the project's requirement allows it, so
-that the inner crate can be the published one of the same version.
+the file CONFIG for cargo, which puts them in rusqlite's place. A stand-in's
+version is MAJOR.MINOR.99, or the locked one where the project allows no
+other. The inner crate is a folder (for version:V the published crate,
+unpacked into OUT), since cargo refuses two such near versions from crates.io.
 
 Its features are those of the project's rusqlite. Each turns on the inner
 crate's feature of the same name. "bundled" is "modern_sqlite", since the
@@ -13,12 +14,12 @@ accepted and named in the output.
 """
 import json, os, pathlib, re, subprocess, sys, tomllib, urllib.request, io, tarfile
 
-engine, inner, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+engine, inner, out, config_file = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4])
 kind, _, where = inner.partition(":")
 
 
-def published(version):
-    """The Cargo.toml of a published rusqlite."""
+def published(version, unpack=None):
+    """The Cargo.toml of a published rusqlite; unpack: also put the crate there."""
     url = f"https://static.crates.io/crates/rusqlite/rusqlite-{version}.crate"
     request = urllib.request.Request(url, headers={"User-Agent": "generic-client"})
     for attempt in range(5):
@@ -29,6 +30,8 @@ def published(version):
             if attempt == 4:
                 raise SystemExit(f"cannot fetch {url}: {e}")
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        if unpack:
+            tar.extractall(unpack, filter="data")
         return tomllib.loads(tar.extractfile(f"rusqlite-{version}/Cargo.toml").read().decode())
 
 
@@ -47,8 +50,8 @@ if kind == "path":
     inner_features = features(tomllib.loads(pathlib.Path(where, "Cargo.toml").read_text()))
     dependency = f'package = "ox-rusqlite", path = "{where}"'
 else:
-    inner_features = features(published(where))
-    dependency = f'package = "rusqlite", version = "={where}"'
+    inner_features = features(published(where, unpack=out / "published"))
+    dependency = f'package = "rusqlite", path = "{out}/published/rusqlite-{where}"'
 
 # how the engine is built or found is not the crate's business here
 ENGINE = {"bundled-windows", "bundled-sqlcipher", "bundled-sqlcipher-vendored-openssl", "sqlcipher",
@@ -95,7 +98,8 @@ for version in versions:
 # A debug build of a project is what its developers run. The engine in it is
 # built as README.md of ox-sqlite says, since the C code is optimized too.
 config += ["[profile.dev.package.ox-sqlite]", "opt-level = 2", "[profile.dev.package.ox-rusqlite]", "opt-level = 2"] if engine == "ox" else []
-(out / "config.toml").write_text("\n".join(config) + "\n")
+config_file.parent.mkdir(parents=True, exist_ok=True)
+config_file.write_text("\n".join(config) + "\n")
 
 
 
@@ -106,9 +110,9 @@ def still_there(version):
 
 for version, wide, write in wanted:
     before = pathlib.Path("Cargo.lock").read_bytes()
-    cargo = ["cargo", "--config", str(out / "config.toml"), "update", "-p", f"rusqlite@{version}"]
+    cargo = ["cargo", "update", "-p", f"rusqlite@{version}"]
     r = subprocess.run(cargo, capture_output=True, text=True)
-    if r.returncode != 0 or (still_there(version) and version != where):  # a requirement like "=0.41.1"
+    if r.returncode != 0 or still_there(version):  # a requirement like "=0.41.1"
         print(r.stderr.strip()[-1500:])
         pathlib.Path("Cargo.lock").write_bytes(before)
         write(version)
@@ -117,6 +121,6 @@ for version, wide, write in wanted:
     if r.returncode != 0:
         raise SystemExit("cargo did not take the stand-in")
 lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text())
-left = [p["version"] for p in lock["package"] if p["name"] == "rusqlite" and "source" in p and p["version"] != where]
+left = [p["version"] for p in lock["package"] if p["name"] == "rusqlite" and "source" in p]
 if left:
     raise SystemExit(f"not replaced: rusqlite {left}")
