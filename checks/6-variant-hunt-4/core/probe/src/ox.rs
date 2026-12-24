@@ -40,6 +40,8 @@ fn answer_held(v: i32) -> Option<Udf> {
     let h = Held::new(v);
     Some(Box::new(
         move |l: &mut Library, c: Ctx, _: &[Handle<sqlite3_value>]| {
+            // (the whole value, or the closure holds a copy of the number only)
+            let h = &h;
             l.sqlite3_result_int(c.unwrap(), h.0)
         },
     ))
@@ -367,6 +369,7 @@ impl Engine for Ox {
             name,
             Some(Box::new(
                 move |l: &mut Library, q: Option<Handle<sqlite3_rtree_query_info>>| {
+                    let h = &h;
                     let q = q.unwrap();
                     let (level, coord) = {
                         let v = l.view(q);
@@ -462,6 +465,7 @@ impl Engine for Ox {
             db,
             Some(Box::new(
                 move |_: &mut Library, schema: Option<&CStr>, size: u32, free: u32, page: u32| {
+                    let h = &h;
                     say("asked", format!("{} {size} {free} {page}", text(schema)));
                     free.min(h.0 as u32)
                 },
