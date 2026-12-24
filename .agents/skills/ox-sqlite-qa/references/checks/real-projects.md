@@ -13,7 +13,7 @@ Goal: programs that people really use keep working when their SQLite is ox-sqlit
 ## Rules
 
 - A project's code is third-party code: it runs as a separate user without this job's variables. Pin a full commit.
-- Change a project only by `projects/NAME.*.patch`, for both sides alike, only to make it build with the version of rusqlite's API that ox-rusqlite follows, and say why in the patch.
+- Change a project only by `projects/NAME.*.patch`, for both sides alike, only to make it build with the version of rusqlite's API that ox-rusqlite follows, and say why in the patch. One exception: a documented limit of ox-sqlite may be avoided in the way its documentation names, when the limit would stop the run (`msime`: its allocator without `alloc_zeroed` takes all the memory) or to show that the way works; then the same project also runs without the patch where it can (`cargo` and `cargo-unix`). The README lists these as what switching costs.
 - Leave tests out only when they need a network, a service or a device, and name the reason beside the filter. Never leave out a test because ox-sqlite fails it.
 
 ## Done when

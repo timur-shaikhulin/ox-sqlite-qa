@@ -2,6 +2,7 @@ ai-memory
 zcash_client_sqlite
 stacks-core
 git-branchless
+git-branchless-unix
 iii
 msime
 cdk
@@ -22,6 +23,7 @@ async-sqlite
 bdk
 bliss-rs
 cargo
+cargo-unix
 codewhale
 connectorx
 deadpool-sqlite

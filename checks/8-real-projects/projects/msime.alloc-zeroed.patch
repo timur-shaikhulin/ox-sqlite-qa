@@ -1,0 +1,20 @@
+The counting allocator of the tests forwards alloc_zeroed too, and counts it as before. Without
+it the zeroed address space ox-sqlite sets aside, 4 GiB for each open database, is written and
+so takes real memory (README of ox-sqlite, "Limits": "a global allocator without alloc_zeroed").
+
+diff --git a/crates/engine/src/ime/personal_rerank.rs b/crates/engine/src/ime/personal_rerank.rs
+index 3d28605..78c39e5 100644
+--- a/crates/engine/src/ime/personal_rerank.rs
++++ b/crates/engine/src/ime/personal_rerank.rs
+@@ -592,2 +592,11 @@ pub(crate) mod allocations {
+ 
++        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
++            record();
++            let pointer = unsafe { System.alloc_zeroed(layout) };
++            if !pointer.is_null() {
++                record_bytes(layout.size() as i128);
++            }
++            pointer
++        }
++
+         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {

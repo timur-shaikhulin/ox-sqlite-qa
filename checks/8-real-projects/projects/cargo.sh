@@ -11,6 +11,7 @@ FILTER='test(/global_cache_tracker::/) or test(/util::sqlite::/)'
 THREADS=1
 prepare() {
   # Two tests also run "cargo +stable" from $CARGO_HOME/bin, on the same database.
+  rustup toolchain install stable --profile minimal --no-self-update >/dev/null 2>&1
   mkdir -p "$CARGO_HOME/bin"
   ln -sf "$(command -v rustup)" "$CARGO_HOME/bin/cargo"
 }
