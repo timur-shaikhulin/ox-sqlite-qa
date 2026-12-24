@@ -99,7 +99,7 @@ for version in versions:
           + (f"; features without an effect: {', '.join(unknown)}" if unknown else ""))
 # A debug build of a project is what its developers run. The engine in it is
 # built as README.md of ox-sqlite says, since the C code is optimized too.
-config += ["[profile.dev.package.ox-sqlite]", "opt-level = 2", "[profile.dev.package.ox-rusqlite]", "opt-level = 2"] if engine == "ox" else []
+config += ["[profile.release.package.ox-sqlite]", "opt-level = 3", "[profile.release.package.ox-rusqlite]", "opt-level = 3", "[profile.dev.package.ox-sqlite]", "opt-level = 2", "[profile.dev.package.ox-rusqlite]", "opt-level = 2"] if engine == "ox" else []
 config_file.parent.mkdir(parents=True, exist_ok=True)
 config_file.write_text("\n".join(config) + "\n")
 
