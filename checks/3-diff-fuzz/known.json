@@ -5,11 +5,5 @@
    "also": ["(?m)^-[1-9][0-9]*$", "(?m)^\\+0$"],
    "only": {"out": ["-[1-9][0-9]*", "\\+0"]},
    "paired": ["out"],
-   "without": "(?i)^\\s*pragma\\s+(\\w+\\.)?mmap_size\\b[^;]*;?\\s*(--.*)?$"},
-  {"issue": 37,
-   "kinds": ["perf"],
-   "pattern": "(?im)^\\s*(attach\\b|\\.open\\b)",
-   "at_least": 20},
-  {"issue": 31, "kinds": ["files"], "pattern": "(?i)\\bvfs=unix\\b", "also": ["(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^\\+[0-9a-f]{64}  \\./.+-shm$"], "only": {"files": ["\\+[0-9a-f]{64}  \\./.+-(wal|shm)"]}, "max_changed": 2},
-  {"issue": 31, "kinds": ["files"], "pattern": "(?i)\\bmode=ro\\b", "also": ["(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^\\+[0-9a-f]{64}  \\./.+-shm$"], "only": {"files": ["[-+][0-9a-f]{64}  \\./.+-shm"]}, "max_changed": 2}
+   "without": "(?i)^\\s*pragma\\s+(\\w+\\.)?mmap_size\\b[^;]*;?\\s*(--.*)?$"}
 ]
