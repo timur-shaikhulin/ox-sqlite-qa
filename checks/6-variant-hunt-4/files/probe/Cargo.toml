@@ -1,0 +1,9 @@
+[package]
+name = "files-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# (part.sh appends rusqlite: the original, or ox-rusqlite under its name)
+[dependencies]

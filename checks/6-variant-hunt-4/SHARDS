@@ -1,4 +1,5 @@
-# one runner each: the three earlier hunts again on the new version (see run.sh)
-again-1
-again-2
-again-3
+# one runner each (see run.sh)
+shm
+files
+core
+rusqlite

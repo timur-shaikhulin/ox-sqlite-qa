@@ -1,0 +1,16 @@
+[package]
+name = "rusqlite-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[features]
+# Built over ox-rusqlite: automatic extensions and virtual tables have safe
+# signatures there, so src/ext.rs has both forms.
+ox = []
+
+# part.sh appends the `rusqlite` dependency: rusqlite over the original
+# SQLite, or ox-rusqlite under the same name. The rest of the source is the
+# same.
+[dependencies]
