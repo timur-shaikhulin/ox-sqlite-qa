@@ -1,0 +1,77 @@
+SqliteRowProvider::from_slice fills a buffer from sqlite3_malloc64 and gives it to sqlite3_deserialize through
+the raw handle, which ox-rusqlite does not have. rusqlite's own deserialize_read_exact does the same; the check
+of the file header and the change of a WAL header stay as they are.
+diff --git a/process_mining/src/core/event_data/object_centric/extraction/sqlite_provider.rs b/process_mining/src/core/event_data/object_centric/extraction/sqlite_provider.rs
+index d0271df..cee139b 100644
+--- a/process_mining/src/core/event_data/object_centric/extraction/sqlite_provider.rs
++++ b/process_mining/src/core/event_data/object_centric/extraction/sqlite_provider.rs
+@@ -117,7 +117,6 @@ const FORMAT_ROLLBACK: u8 = 1;
+ 
+ /// Load `data` into `con` as its `main` database, via `sqlite3_deserialize`.
+ fn deserialize_slice(con: &mut Connection, data: &[u8]) -> Result<(), rusqlite::Error> {
+-    let schema = std::ffi::CString::new("main")?;
+     // Checked here rather than left to the first query. `sqlite3_deserialize` accepts any bytes
+     // and only reports a bad database when something reads one, which attributes the failure to
+     // whichever table happened to be scanned first instead of to the file that is not a database.
+@@ -127,56 +126,19 @@ fn deserialize_slice(con: &mut Connection, data: &[u8]) -> Result<(), rusqlite::
+             Some("not a SQLite database: the file header is missing or truncated".to_string()),
+         ));
+     }
+-    let sz = i64::try_from(data.len()).map_err(|_| {
+-        rusqlite::Error::SqliteFailure(
+-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_TOOBIG),
+-            Some("database is too large to deserialize".to_string()),
+-        )
+-    })?;
+-    // SQLite takes ownership of a buffer it may resize, so it must be one sqlite allocated.
+-    let buf = unsafe { rusqlite::ffi::sqlite3_malloc64(sz as u64) }.cast::<u8>();
+-    if buf.is_null() {
+-        return Err(rusqlite::Error::SqliteFailure(
+-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOMEM),
+-            Some("sqlite3_malloc64 failed".to_string()),
+-        ));
+-    }
+-    unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), buf, data.len()) };
++    let mut buf = data.to_vec();
+     // A deserialized database has no `-wal` sidecar to open, so SQLite answers every read of one
+     // whose header claims WAL mode with SQLITE_CANTOPEN, so `from_slice` would appear to succeed
+     // and then fail on the first scan. `sqlite3_deserialize`'s own documented workaround is to
+     // set the file-format version bytes to 1 before handing the buffer over. The buffer is this
+     // function's private copy, so the caller's bytes and the file they came from are untouched;
+     // what is read is the database as of its last checkpoint, which is all that is present.
+-    unsafe {
+-        for offset in [WRITE_VERSION_OFFSET, READ_VERSION_OFFSET] {
+-            let byte = buf.add(offset);
+-            if byte.read() == FORMAT_WAL {
+-                byte.write(FORMAT_ROLLBACK);
+-            }
++    for offset in [WRITE_VERSION_OFFSET, READ_VERSION_OFFSET] {
++        if buf[offset] == FORMAT_WAL {
++            buf[offset] = FORMAT_ROLLBACK;
+         }
+     }
+-    let rc = unsafe {
+-        rusqlite::ffi::sqlite3_deserialize(
+-            con.handle(),
+-            schema.as_ptr(),
+-            buf,
+-            sz,
+-            sz,
+-            rusqlite::ffi::SQLITE_DESERIALIZE_RESIZEABLE
+-                | rusqlite::ffi::SQLITE_DESERIALIZE_FREEONCLOSE,
+-        )
+-    };
+-    // No `sqlite3_free(buf)` on this path: with SQLITE_DESERIALIZE_FREEONCLOSE set,
+-    // `sqlite3_deserialize` frees the buffer itself before returning a failure, and freeing it
+-    // again here would be a double free.
+-    if rc != rusqlite::ffi::SQLITE_OK {
+-        return Err(rusqlite::Error::SqliteFailure(
+-            rusqlite::ffi::Error::new(rc),
+-            Some("sqlite3_deserialize failed".to_string()),
+-        ));
+-    }
+-    Ok(())
++    con.deserialize_read_exact(rusqlite::MAIN_DB, buf.as_slice(), buf.len(), false)
+ }
+ 
+ impl RowProvider for SqliteRowProvider {

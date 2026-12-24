@@ -39,6 +39,11 @@ THREADS=""               # tests at a time (default: one for each core)
 TIMEOUT=60               # a test is slow after so many seconds and stopped after three times that
 ROUNDS=2
 ENVIRONMENT=()           # NAME=VALUE for building and testing
+[ ! -f "$here/projects/$SHARD.sh" ] && [ -f "$here/repro/$SHARD.sh" ] && {
+  # A repro's name as the shard: for trying one out in CI.
+  bash "$here/repro/$SHARD.sh" 2>&1 | tee "$RESULTS_DIR/summary.md" || true
+  exit 0
+}
 prepare() { :; }         # runs once in the repository, before it is copied for each engine
 . "$here/projects/$SHARD.sh"
 [ -n "$REPO" ] && [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "projects/$SHARD.sh names no repository or no full commit"; exit 1; }

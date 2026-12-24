@@ -1,0 +1,39 @@
+rusqlite 0.41 and later: trace_v2 takes &mut self and returns a Result.
+diff --git a/src/store/sqlite/connection.rs b/src/store/sqlite/connection.rs
+index c062852..7a74e48 100644
+--- a/src/store/sqlite/connection.rs
++++ b/src/store/sqlite/connection.rs
+@@ -191,11 +191,14 @@ impl SqliteConnection for WriteConnection {
+             | OpenFlags::SQLITE_OPEN_CREATE
+             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+ 
+-        let connection = Connection::open_with_flags(db_file, flags)
++        #[cfg_attr(not(feature = "sqlite-trace"), expect(unused_mut))]
++        let mut connection = Connection::open_with_flags(db_file, flags)
+             .wrap_err_msg(SqliteError::Connection, "while opening the db")?;
+ 
+         #[cfg(feature = "sqlite-trace")]
+-        connection.trace_v2(rusqlite::trace::TraceEventCodes::all(), Some(trace_sqlite));
++        connection
++            .trace_v2(rusqlite::trace::TraceEventCodes::all(), Some(trace_sqlite))
++            .wrap_err(SqliteError::Option)?;
+ 
+         let connection = Self {
+             connection,
+@@ -226,11 +229,14 @@ impl SqliteConnection for ReadConnection {
+     fn connect(db_file: &Path, options: &SqliteOptions) -> Result<Self, Error<SqliteError>> {
+         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+ 
+-        let connection =
++        #[cfg_attr(not(feature = "sqlite-trace"), expect(unused_mut))]
++        let mut connection =
+             Connection::open_with_flags(db_file, flags).wrap_err(SqliteError::Connection)?;
+ 
+         #[cfg(feature = "sqlite-trace")]
+-        connection.trace_v2(rusqlite::trace::TraceEventCodes::all(), Some(trace_sqlite));
++        connection
++            .trace_v2(rusqlite::trace::TraceEventCodes::all(), Some(trace_sqlite))
++            .wrap_err(SqliteError::Option)?;
+ 
+         let conn = Self(connection);
+ 

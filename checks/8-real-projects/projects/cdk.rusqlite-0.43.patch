@@ -1,0 +1,29 @@
+A test loads a dump of many statements with prepare, which refuses more than one
+statement since rusqlite 0.35 (0.31 ran the first only): batch, as the project does since.
+And cdk-sqlite asks for the locked 0.31 only, so that cargo has one rusqlite to choose.
+diff --git a/crates/cdk-sqlite/Cargo.toml b/crates/cdk-sqlite/Cargo.toml
+index 2fb2d90..7efac99 100644
+--- a/crates/cdk-sqlite/Cargo.toml
++++ b/crates/cdk-sqlite/Cargo.toml
+@@ -23,7 +23,7 @@ cdk-common.workspace = true
+ cdk-prometheus = { workspace = true, optional = true }
+ cdk-sql-common = { workspace = true }
+ # Match LDK Node's range; rusqlite 0.40.0 and 0.40.1 do not build on MSRV.
+-rusqlite = { version = ">=0.31.0, <0.40.0", features = ["bundled"]}
++rusqlite = { version = "0.31.0", features = ["bundled"]}
+ tokio = { workspace = true, features = ["rt-multi-thread"]}
+ tracing.workspace = true
+ serde_json.workspace = true
+diff --git a/crates/cdk-sqlite/src/mint/mod.rs b/crates/cdk-sqlite/src/mint/mod.rs
+index d06baed..3a2a9b5 100644
+--- a/crates/cdk-sqlite/src/mint/mod.rs
++++ b/crates/cdk-sqlite/src/mint/mod.rs
+@@ -183,7 +183,7 @@ mod test {
+ 
+             query(include_str!("../../tests/legacy-sqlx.sql"))
+                 .expect("query")
+-                .execute(&*conn)
++                .batch(&*conn)
+                 .await
+                 .expect("create former db failed");
+         }

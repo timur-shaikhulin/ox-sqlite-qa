@@ -1,0 +1,109 @@
+Takes DuckDB out of the integration tests: its C++ takes very long to build, and
+only SQLite is compared here. The queries, the SQLite runner and the expected
+results are not changed.
+diff --git a/prqlc/prqlc/Cargo.toml b/prqlc/prqlc/Cargo.toml
+index 63d3be8..a61e663 100644
+--- a/prqlc/prqlc/Cargo.toml
++++ b/prqlc/prqlc/Cargo.toml
+@@ -33,10 +33,8 @@ lsp = ["lsp-server", "lsp-types"] # Just a stub without any real functionality
+ serde_yaml = ["prqlc-parser/serde_yaml", "dep:serde_yaml"]
+ test-dbs = [
+   "rusqlite",
+-  "duckdb",
+   "connector_arrow",
+   "connector_arrow/src_rusqlite",
+-  "connector_arrow/src_duckdb",
+ ]
+ test-dbs-external = [
+   # We could attempt to allow running `test-dbs-external` without `test-dbs`,
+diff --git a/prqlc/prqlc/tests/integration/dbs/mod.rs b/prqlc/prqlc/tests/integration/dbs/mod.rs
+index 8eb5d28..e1d4420 100644
+--- a/prqlc/prqlc/tests/integration/dbs/mod.rs
++++ b/prqlc/prqlc/tests/integration/dbs/mod.rs
+@@ -20,9 +20,6 @@ pub(crate) fn runners() -> &'static Vec<std::sync::Mutex<Box<dyn DbTestRunner>>>
+             Box::new(runner::SQLiteTestRunner::new(
+                 "tests/integration/data/chinook".to_string(),
+             )),
+-            Box::new(runner::DuckDbTestRunner::new(
+-                "tests/integration/data/chinook".to_string(),
+-            )),
+         ];
+         runners.extend(local_runners);
+ 
+diff --git a/prqlc/prqlc/tests/integration/dbs/protocol.rs b/prqlc/prqlc/tests/integration/dbs/protocol.rs
+index 50d16e9..e6a4e1b 100644
+--- a/prqlc/prqlc/tests/integration/dbs/protocol.rs
++++ b/prqlc/prqlc/tests/integration/dbs/protocol.rs
+@@ -27,19 +27,6 @@ impl DbProtocol for connector_arrow::rusqlite::SQLiteConnection {
+     }
+ }
+ 
+-impl DbProtocol for connector_arrow::duckdb::DuckDBConnection {
+-    fn query(&mut self, sql: &str) -> Result<RecordBatch> {
+-        let mut statement = connector_arrow::api::Connector::query(self, sql)?;
+-        let reader = statement.start([])?;
+-        read_to_batch(reader)
+-    }
+-
+-    fn execute(&mut self, sql: &str) -> Result<()> {
+-        self.inner_mut().execute(sql, [])?;
+-        Ok(())
+-    }
+-}
+-
+ #[cfg(feature = "test-dbs-external")]
+ pub(crate) mod external {
+     use super::*;
+diff --git a/prqlc/prqlc/tests/integration/dbs/runner.rs b/prqlc/prqlc/tests/integration/dbs/runner.rs
+index ac9527c..86454d8 100644
+--- a/prqlc/prqlc/tests/integration/dbs/runner.rs
++++ b/prqlc/prqlc/tests/integration/dbs/runner.rs
+@@ -43,48 +43,6 @@ pub(crate) trait DbTestRunner: Send {
+     }
+ }
+ 
+-pub(crate) struct DuckDbTestRunner {
+-    protocol: connector_arrow::duckdb::DuckDBConnection,
+-    data_file_root: String,
+-}
+-
+-impl DuckDbTestRunner {
+-    pub(crate) fn new(data_file_root: String) -> Self {
+-        let conn = ::duckdb::Connection::open_in_memory().unwrap();
+-        let conn_ar = connector_arrow::duckdb::DuckDBConnection::new(conn);
+-        Self {
+-            protocol: conn_ar,
+-            data_file_root,
+-        }
+-    }
+-}
+-
+-impl DbTestRunner for DuckDbTestRunner {
+-    fn dialect(&self) -> Dialect {
+-        Dialect::DuckDb
+-    }
+-
+-    fn protocol(&mut self) -> &mut dyn DbProtocol {
+-        &mut self.protocol
+-    }
+-
+-    fn data_file_root(&self) -> &str {
+-        &self.data_file_root
+-    }
+-
+-    fn import_csv(&mut self, csv_path: &str, table_name: &str) {
+-        self.protocol
+-            .execute(&format!(
+-                "COPY {table_name} FROM '{csv_path}' (AUTO_DETECT TRUE);"
+-            ))
+-            .unwrap();
+-    }
+-
+-    fn modify_ddl(&self, sql: String) -> String {
+-        sql.replace("FLOAT", "DOUBLE")
+-    }
+-}
+-
+ pub(crate) struct SQLiteTestRunner {
+     protocol: connector_arrow::rusqlite::SQLiteConnection,
+     data_file_root: String,

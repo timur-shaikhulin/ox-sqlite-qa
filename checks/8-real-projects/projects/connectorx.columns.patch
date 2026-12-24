@@ -1,0 +1,25 @@
+connectorx asks for rusqlite 0.37, where Statement::columns() gives a Vec;
+since 0.41 it gives an iterator. The two calls are changed to that,
+nothing else.
+diff --git a/connectorx/src/sources/sqlite/mod.rs b/connectorx/src/sources/sqlite/mod.rs
+index 4c09d93..4cb9628 100644
+--- a/connectorx/src/sources/sqlite/mod.rs
++++ b/connectorx/src/sources/sqlite/mod.rs
+@@ -124,7 +124,7 @@ where
+         // This gives us column names and decl_type from the DDL, which is sufficient
+         // for most cases and avoids running the query at all (issue #768).
+         let stmt = conn.prepare(self.queries[0].as_str())?;
+-        let columns = stmt.columns();
++        let columns: Vec<_> = stmt.columns().collect();
+ 
+         let mut names: Vec<String> = Vec::with_capacity(columns.len());
+         let mut types: Vec<Option<SQLiteTypeSystem>> = Vec::with_capacity(columns.len());
+@@ -155,7 +155,7 @@ where
+             let l1query = limit1_query(query, &SQLiteDialect {})?;
+ 
+             let is_success = conn.query_row(l1query.as_str(), [], |row| {
+-                for (j, col) in row.as_ref().columns().iter().enumerate() {
++                for (j, col) in row.as_ref().columns().enumerate() {
+                     if types[j].is_none() {
+                         let vr = row.get_ref(j)?;
+                         if let Ok(t) = SQLiteTypeSystem::try_from((col.decl_type(), vr.data_type()))
