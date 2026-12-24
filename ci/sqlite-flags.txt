@@ -1,5 +1,8 @@
 # Compile options for the original SQLite, one per line.
-# They MUST equal the options ox-sqlite was translated with (gates/libs/sqlite/options).
+# They MUST equal the options ox-sqlite was translated with (platform/options there),
+# with one exception: -DSQLITE_DEFAULT_UNIX_VFS="unix-excl" is left out. Since 0.2.16
+# ox-sqlite opens a file by SQLite's usual VFS, "unix", when none is named (the option is
+# for its translation only), and "unix" is what a user of SQLite has. See issue #36.
 -DSQLITE_CORE
 -DSQLITE_DEFAULT_FOREIGN_KEYS=1
 -DSQLITE_ENABLE_API_ARMOR
@@ -26,5 +29,4 @@
 -DSQLITE_ENABLE_CARRAY
 -DSQLITE_ENABLE_NORMALIZE
 -DSQLITE_ENABLE_MATH_FUNCTIONS
--DSQLITE_DEFAULT_UNIX_VFS=\"unix-excl\"
 -DSQLITE_OMIT_LOOKASIDE
