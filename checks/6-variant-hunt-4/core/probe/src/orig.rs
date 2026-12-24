@@ -415,7 +415,7 @@ extern "C" fn ext_r(_db: P, _e: *mut *mut c_char, _x: *const c_void) -> c_int {
 // ---- fts5 (fts5.h)
 
 #[repr(C)]
-struct Fts5Api {
+pub struct Fts5Api {
     version: c_int,
     create_tokenizer: extern "C" fn(*mut Fts5Api, S, P, *mut Tokenizer, Option<Destroy>) -> c_int,
     find_tokenizer: P,
