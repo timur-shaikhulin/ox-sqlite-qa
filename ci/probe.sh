@@ -1,29 +1,25 @@
 #!/usr/bin/env bash
-# Scratch: time of integrity_check from a warm cache, by kind of database. ms for ten checks.
+# Scratch: databases larger than the page cache, by page size and statement. Best of 5, ms; the statement ten times.
 set -u
 cd "$(dirname "$0")/.."; mkdir -p work; cd work
-mk() { # NAME PAGE AUTOVAC ENC SQL
-  rm -f $1.db; "$ORIG_SQLITE3" -batch $1.db <<<"PRAGMA page_size=$2; PRAGMA auto_vacuum=$3; PRAGMA encoding='$4'; $5" >/dev/null 2>&1; }
-C="WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i<20000)"
-T="CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); $C INSERT INTO t SELECT i,'key'||i,printf('%0100d',i) FROM c;"
-I="$T CREATE INDEX ti ON t(k);"
-W="CREATE TABLE w(k TEXT PRIMARY KEY, n) WITHOUT ROWID; $C INSERT INTO w SELECT 'k'||i,i FROM c;"
-O="CREATE TABLE o(x); $C INSERT INTO o SELECT zeroblob(100000) FROM c LIMIT 100;"
-E="CREATE TABLE a(x); CREATE TABLE b(x); CREATE TABLE c(x); CREATE TABLE d(x);"
-N="CREATE TABLE n(a NOT NULL, b TEXT, c CHECK(c>0)) ; $C INSERT INTO n SELECT i,'x'||i,i FROM c;"
-F="$T DELETE FROM t WHERE id>200;"
-for p in 1024 4096 65536; do
-  mk table_$p $p 0 UTF-8 "$T"; mk index_$p $p 0 UTF-8 "$I"; mk norowid_$p $p 0 UTF-8 "$W"; mk overflow_$p $p 0 UTF-8 "$O"
-  mk small_$p $p 0 UTF-8 "$E"; mk checks_$p $p 0 UTF-8 "$N"; mk freelist_$p $p 0 UTF-8 "$F"; mk index_av_$p $p 2 UTF-8 "$I"; mk index_utf16_$p $p 0 UTF-16le "$I"
-done
-cp ../ci/case/c.base.sql b.sql; "$ORIG_SQLITE3" -batch found.db < b.sql >/dev/null 2>&1
+"$ORIG_SQLITE3" -batch found.db < ../ci/case/c.base.sql >/dev/null 2>&1
+for p in 4096 16384 32768 65536; do "$ORIG_SQLITE3" -batch big_$p.db <<<"PRAGMA page_size=$p; CREATE TABLE t(id INTEGER PRIMARY KEY,k,v); WITH RECURSIVE c(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM c WHERE i<60000) INSERT INTO t SELECT i,(i*7919)%60000,printf('%0100d',i) FROM c; CREATE INDEX ti ON t(k);" >/dev/null 2>&1; done
 t() { local b=$OX_SQLITE3 best=999999999 a z; [ $1 = orig ] && b=$ORIG_SQLITE3
-  for r in 1 2 3 4 5; do a=$(date +%s%N); "$b" -batch $2.db < $3 >/dev/null 2>&1; z=$(date +%s%N); a=$(( (z-a)/1000 )); [ $a -lt $best ] && best=$a; done; echo $best; }
-echo "PRAGMA cache_size=-200000; PRAGMA integrity_check;" | sed 's/; /;\n/' > one.sql
-{ echo "PRAGMA cache_size=-200000;"; for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "PRAGMA integrity_check;"; done; } > eleven.sql
-{ echo "PRAGMA cache_size=-200000;"; for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "PRAGMA quick_check;"; done; } > quick.sql
-sed 's/quick_check;/quick_check;/;3,$d' quick.sql > quick1.sql
-for d in *.db; do d=${d%.db}
-  o1=$(t orig $d one.sql); o2=$(t orig $d eleven.sql); x1=$(t ox $d one.sql); x2=$(t ox $d eleven.sql); q1=$(t orig $d quick1.sql); q2=$(t orig $d quick.sql); y1=$(t ox $d quick1.sql); y2=$(t ox $d quick.sql)
-  awk -v d=$d -v a=$((o2-o1)) -v b=$((x2-x1)) -v c=$((q2-q1)) -v e=$((y2-y1)) 'BEGIN{printf "TIME %-18s integrity orig %8.1f ox %8.1f ratio %.1f   quick orig %8.1f ox %8.1f ratio %.1f\n",d,a/1000,b/1000,b/(a+1),c/1000,e/1000,e/(c+1)}'
+  for r in 1 2 3 4 5; do cp $2.db c.db; a=$(date +%s%N); "$b" -batch c.db < $3 >out.$1 2>&1; z=$(date +%s%N); a=$(( (z-a)/1000 )); [ $a -lt $best ] && best=$a; done; echo $best; }
+s() { # DB LABEL PRE STATEMENT
+  echo "$3 $4" > one.sql; { echo "$3"; for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "$4"; done; } > many.sql
+  o1=$(t orig $1 one.sql); x1=$(t ox $1 one.sql); o2=$(t orig $1 many.sql); x2=$(t ox $1 many.sql); same=same; cmp -s out.orig out.ox || same=DIFFERENT
+  awk -v d="$1 $2" -v a=$((o2-o1)) -v b=$((x2-x1)) -v s=$same 'BEGIN{printf "TIME %-34s orig %8.1f ox %8.1f ratio %.1f %s\n",d,a/1000,b/1000,b/(a+1),s}'; }
+SP="SAVEPOINT p; DELETE FROM w WHERE k < 'k010';"
+s found check_default "" "PRAGMA integrity_check;"
+s found check_savepoint "$SP" "PRAGMA integrity_check;"
+s found check_savepoint_bigcache "PRAGMA cache_size=-200000; $SP" "PRAGMA integrity_check;"
+s found check3_savepoint "$SP" "PRAGMA integrity_check(3);"
+s found quick_default "" "PRAGMA quick_check;"
+s found scan_big "" "SELECT sum(length(v)) FROM big NOT INDEXED;"
+for p in 4096 16384 32768 65536; do
+  s big_$p check "" "PRAGMA quick_check;"
+  s big_$p scan "" "SELECT sum(length(v)) FROM t NOT INDEXED;"
+  s big_$p random_by_index "PRAGMA cache_size=20;" "SELECT sum(length(v)) FROM t INDEXED BY ti WHERE k BETWEEN 1000 AND 4000;"
+  s big_$p random_mmap0_default "" "SELECT sum(length(v)) FROM t INDEXED BY ti WHERE k BETWEEN 1000 AND 4000;"
 done
