@@ -1,0 +1,11 @@
+[package]
+name = "api-compile"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# Small programs that compile and run with rusqlite 0.44.0. Each is built by
+# itself: whether it compiles is the result. part.sh appends the
+# dependencies, as for ../probe.
+[dependencies]

@@ -1,0 +1,16 @@
+[package]
+name = "api-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[features]
+# Built over ox-rusqlite: virtual tables have safe signatures there, so
+# src/bin/vtabs.rs has both forms.
+ox = []
+
+# One program per area (src/bin/), each built from its own copy of this
+# folder: part.sh appends the area's dependencies, `rusqlite` among them
+# (rusqlite over the original SQLite, or ox-rusqlite under the same name).
+[dependencies]
