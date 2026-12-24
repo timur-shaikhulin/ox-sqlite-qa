@@ -38,7 +38,7 @@ for part in $parts; do
     n=$((n + 1))
     echo "--- $(basename "$tsv")"
     cut -f1 "$tsv" | sort | uniq -c
-    grep -E '^(DIFF|FLAKY)' "$tsv" | cut -c1-900
+    grep -E '^(DIFF|FLAKY)' "$tsv" | cut -c1-3000
   done
   # what a slow case took, for the parts that log it
   grep -E '^[a-z_0-9]+: (ns: )?original [][0-9 ]' "$out/$part/part.log" | cut -c1-300 | sed 's/^/TIME /' || true

@@ -2329,7 +2329,12 @@ fn grow_and_shrink(e: &mut dyn Api) {
 /// ANSWER <TAB> nanoseconds: the best of three.
 fn timed(e: &mut dyn Api, case: &str) -> String {
     let db = e.open(":memory:");
-    must(e, db, &format!("CREATE TABLE t(a INTEGER PRIMARY KEY, b); {COUNT}300000) INSERT INTO t SELECT i, printf('%06d', i*7919%300000) FROM c; CREATE TABLE u(x)"));
+    // (more rows where the original would need less than 50 ms)
+    let rows = match case {
+        "time_function" | "time_trace_rows" | "time_progress" => 1_200_000,
+        _ => 300_000,
+    };
+    must(e, db, &format!("CREATE TABLE t(a INTEGER PRIMARY KEY, b); {COUNT}{rows}) INSERT INTO t SELECT i, printf('%06d', i*7919%300000) FROM c; CREATE TABLE u(x)"));
     let calls = Arc::new(AtomicI64::new(0));
     let n = calls.clone();
     let count: Cb = Box::new(move |_, _, _| {

@@ -83,7 +83,7 @@ url = "2.1"
 serde_json = "1.0.45"'
 copy probe main "$main" "$crates"
 copy probe extra '"extra_check"'
-copy probe session '"modern_sqlite", "session"'
+copy probe session '"modern_sqlite", "session", "hooks", "preupdate_hook"'
 copy compile main "$main" "$crates"
 copy compile jiff '"jiff"' 'jiff = "1"'
 
@@ -222,6 +222,8 @@ times="times:time_prepare_cached_of_20000 times:time_function_ignores_large_argu
   times:time_function_reads_first_byte times:time_get_ref_of_large_text
   times:time_array_scanned_many_times times:time_array_bound_many_times
   times:time_serialize_memory_database times:time_insert_small_rows
+  times:time_long_prepare_cached times:time_long_function_ignores_argument
+  times:time_long_array_scanned times:time_long_array_bound
   sessions:time_preupdate_hook_reads_rowid sessions:time_changeset_items_named"
 
 todo=()
