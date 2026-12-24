@@ -40,8 +40,12 @@ for part in $parts; do
     cut -f1 "$tsv" | sort | uniq -c
     grep -E '^(DIFF|FLAKY)' "$tsv" | cut -c1-900
   done
+  # what a slow case took, for the parts that log it
+  grep -E '^[a-z_0-9]+: (ns: )?original [][0-9 ]' "$out/$part/part.log" | cut -c1-300 | sed 's/^/TIME /' || true
   if [ $rc -ne 0 ] || [ $n -eq 0 ]; then
     fail=1
+    echo "--- errors of the compiler in $part"
+    grep -E -A12 '^error' "$out/$part/part.log" | cut -c1-300 | head -n 150
     echo "--- last lines of $part"
     tail -n 150 "$out/$part/part.log"
   fi
