@@ -2226,7 +2226,7 @@ class Gen:
             self.emit("DETACH %saux" % self.pick(["", "DATABASE "]))
             self.m.aux = False
             if aux and self.p(0.07):
-                # A read-only open;.
+                # A read-only open, with or without a WAL file.
                 t = self.pick(aux)
                 self.emit("ATTACH 'file:aux1.db?mode=ro' AS ro")
                 self.emit("SELECT count(*) FROM ro.%s" % t.name)
