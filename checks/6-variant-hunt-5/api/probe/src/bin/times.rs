@@ -123,10 +123,10 @@ fn run(case: &str, _: &Path) -> Result<Option<String>> {
         // needs over 50 ms: each statement is prepared and runs.
         "time_long_prepare_cached" => {
             let c = memory()?;
-            c.set_prepared_statement_cache_capacity(20_000);
-            let sql: Vec<String> = (0..20_000).map(|i| format!("SELECT {i}")).collect();
+            c.set_prepared_statement_cache_capacity(5000);
+            let sql: Vec<String> = (0..5000).map(|i| format!("SELECT {i}")).collect();
             best(|| {
-                for _ in 0..5 {
+                for _ in 0..100 {
                     for s in &sql {
                         let _: i64 = c.prepare_cached(s)?.query_row([], |r| r.get(0))?;
                     }
@@ -135,35 +135,35 @@ fn run(case: &str, _: &Path) -> Result<Option<String>> {
             })?
         }
         "time_long_function_ignores_argument" => {
-            let c = with_text(1_500_000, 20_000)?;
+            let c = with_text(5_000_000, 5000)?;
             c.create_scalar_function("f", 1, utf8, |x| Ok(x.len() as i64))?;
             best(|| {
                 let n = int(&c, "SELECT sum(f((SELECT b FROM t))) FROM n")?;
-                assert_eq!(n, 1_500_000);
+                assert_eq!(n, 5_000_000);
                 Ok(())
             })?
         }
         "time_long_array_scanned" => {
-            let c = with_text(400_000, 1)?;
+            let c = with_text(1_500_000, 1)?;
             rusqlite::vtab::array::load_module(&c)?;
-            let a: Vec<Value> = (0..1000).map(Value::Integer).collect();
+            let a: Vec<Value> = (0..100).map(Value::Integer).collect();
             let a = Rc::new(a);
             let sql = "SELECT count((SELECT value FROM rarray(?1) WHERE value >= n.i * 0 LIMIT 1))
                  FROM n";
             best(|| {
                 let n: i64 = c.query_row(sql, [a.clone()], |r| r.get(0))?;
-                assert_eq!(n, 400_000);
+                assert_eq!(n, 1_500_000);
                 Ok(())
             })?
         }
         "time_long_array_bound" => {
             let c = memory()?;
             rusqlite::vtab::array::load_module(&c)?;
-            let a: Vec<Value> = (0..1000).map(Value::Integer).collect();
+            let a: Vec<Value> = (0..100).map(Value::Integer).collect();
             let a = Rc::new(a);
             let mut s = c.prepare("SELECT value FROM rarray(?1) LIMIT 1")?;
             best(|| {
-                for _ in 0..100_000 {
+                for _ in 0..500_000 {
                     let n: i64 = s.query_row([a.clone()], |r| r.get(0))?;
                     assert_eq!(n, 0);
                 }

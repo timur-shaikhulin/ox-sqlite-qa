@@ -415,6 +415,24 @@ fn timed(case: &str) -> Result<Option<String>> {
                 Ok(())
             })?
         }
+        // (smaller and more, so that the original needs over 50 ms)
+        "time_long_changeset_items" => {
+            let (cs, _) = changes(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n
+                 WHERE i < 20000) INSERT INTO a SELECT i, zeroblob(5000) FROM n",
+            )?;
+            best(|| {
+                let mut n = 0;
+                for _ in 0..20 {
+                    let mut it = cs.iter()?;
+                    while let Some(i) = it.next()? {
+                        n += i.op()?.number_of_columns();
+                    }
+                }
+                assert_eq!(n, 800_000);
+                Ok(())
+            })?
+        }
         _ => return Ok(None),
     }))
 }

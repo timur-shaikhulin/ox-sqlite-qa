@@ -224,7 +224,8 @@ times="times:time_prepare_cached_of_20000 times:time_function_ignores_large_argu
   times:time_serialize_memory_database times:time_insert_small_rows
   times:time_long_prepare_cached times:time_long_function_ignores_argument
   times:time_long_array_scanned times:time_long_array_bound
-  sessions:time_preupdate_hook_reads_rowid sessions:time_changeset_items_named"
+  sessions:time_preupdate_hook_reads_rowid sessions:time_changeset_items_named
+  sessions:time_long_changeset_items"
 
 todo=()
 for program in conn convert vtabs sessions extra; do
@@ -304,6 +305,8 @@ for c in "${todo[@]}"; do
     continue
   fi
   tee -a "$tsv" <"$work/out/$c"
+  # (here the original crashes, and that is its answer)
+  [ "$c" != apply_hooks_in_transaction_aborted ] || continue
   case $(cut -f3 "$work/out/$c") in
     *exit=* | "setup "* | "unknown case"*)
       echo "the original did not finish the case $c"
