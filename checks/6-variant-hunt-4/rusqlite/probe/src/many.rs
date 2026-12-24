@@ -213,10 +213,15 @@ pub fn case(name: &str, db: &str) -> Result<Option<String>> {
         "time_writes_100_idle_connections" => writes_beside_idle(db, 100, false)?,
         "time_writes_400_idle_connections" => writes_beside_idle(db, 400, false)?,
         "time_wal_writes_100_idle_connections" => writes_beside_idle(db, 100, true)?,
-        "time_long_batch" => {
+        "time_long_batch" | "time_long_batch_10000" | "time_long_batch_50000" => {
+            let n = match name {
+                "time_long_batch_10000" => 10000,
+                "time_long_batch_50000" => 50000,
+                _ => 20000,
+            };
             let c = connect(db)?;
             c.execute_batch("CREATE TABLE t(x)")?;
-            let sql = format!("BEGIN;{}COMMIT", "INSERT INTO t VALUES(1);".repeat(20000));
+            let sql = format!("BEGIN;{}COMMIT", "INSERT INTO t VALUES(1);".repeat(n));
             best(|| c.execute_batch(&sql))?
         }
         "time_prepare_with_collation_needed_and_authorizer" => {
