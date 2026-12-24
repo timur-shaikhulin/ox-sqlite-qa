@@ -1,0 +1,5 @@
+# one runner each (see run.sh)
+shm
+files
+core
+rusqlite
