@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ox-rusqlite against rusqlite 0.44.0 over the original SQLite: what hooks are
-# told, what sessions record and apply, and what a hook costs.
+# told, what sessions record and apply, and what a hook and a call of an open
+# blob cost.
 # Writes $RESULTS_DIR/rusqlite.tsv:
 #   SAME|DIFF|FLAKY <TAB> case <TAB> original <TAB> ox-sqlite
 #
@@ -29,8 +30,8 @@ cp "$root/build/orig/libsqlite3_orig.a" "$work/lib/libsqlite3.a"
 export SQLITE3_LIB_DIR="$work/lib" SQLITE3_INCLUDE_DIR="$work/include" SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1
 
 declare -A dep flags
-dep[orig]='rusqlite = { version = "=0.44.0", features = ["hooks", "preupdate_hook", "session", "trace"] }'
-dep[ox]="rusqlite = { package = \"ox-rusqlite\", path = \"$ox_rusqlite\", features = [\"hooks\", \"preupdate_hook\", \"session\", \"trace\"] }"
+dep[orig]='rusqlite = { version = "=0.44.0", features = ["blob", "hooks", "preupdate_hook", "session", "trace"] }'
+dep[ox]="rusqlite = { package = \"ox-rusqlite\", path = \"$ox_rusqlite\", features = [\"blob\", \"hooks\", \"preupdate_hook\", \"session\", \"trace\"] }"
 flags[orig]="-C link-arg=-lm -C link-arg=-lpthread -C link-arg=-ldl"
 flags[ox]=""
 for e in orig ox; do
@@ -102,7 +103,9 @@ times="time_preupdate_update time_preupdate_insert time_preupdate_delete
   time_preupdate_update_all_values time_preupdate_insert_all_values
   time_preupdate_delete_all_values time_preupdate_update_large_unread
   time_update_hook time_commit_hook
-  time_progress_every_1000 time_authorizer"
+  time_progress_every_1000 time_authorizer
+  time_blob_reopen time_blob_reopen_read_only time_blob_read_8 time_blob_write_8
+  time_blob_read_4096"
 for c in $cases; do
   while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n || true; done
   one "$c" &

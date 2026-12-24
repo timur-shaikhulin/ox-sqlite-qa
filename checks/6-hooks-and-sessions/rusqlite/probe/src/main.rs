@@ -265,6 +265,45 @@ fn time(case: &str) -> Result<()> {
     Ok(())
 }
 
+/// Milliseconds of calls of one blob that stays open: 1,000 rows of 100 bytes
+/// and one of 1 MB.
+fn time_blob(case: &str) -> Result<()> {
+    let c = Connection::open_in_memory()?;
+    c.execute_batch(
+        "CREATE TABLE b(id INTEGER PRIMARY KEY, x BLOB);
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000) INSERT INTO b SELECT i, zeroblob(100) FROM n;
+         INSERT INTO b VALUES(2000, zeroblob(1000000))",
+    )?;
+    let row = if case.ends_with("4096") { 2000 } else { 1 };
+    let mut blob = c.blob_open("main", "b", "x", row, case.ends_with("read_only"))?;
+    let mut buf = [0u8; 4096];
+    let start = Instant::now();
+    match case {
+        "time_blob_read_8" => {
+            for i in 0..5_000_000 {
+                blob.read_at(&mut buf[..8], i % 90)?;
+            }
+        }
+        "time_blob_write_8" => {
+            for i in 0..5_000_000 {
+                blob.write_at(&buf[..8], i % 90)?;
+            }
+        }
+        "time_blob_read_4096" => {
+            for i in 0..2_000_000 {
+                blob.read_at(&mut buf, i % 200 * 4096)?;
+            }
+        }
+        _ => {
+            for i in 0..2_500_000 {
+                blob.reopen(1 + i % 1000)?;
+            }
+        }
+    }
+    println!("{}", start.elapsed().as_millis());
+    Ok(())
+}
+
 fn hooks_in_order() -> Result<String> {
     let (log, mut c) = (Log::default(), memory(SCHEMA)?);
     let l = log.clone();
@@ -400,6 +439,10 @@ fn run(case: &str) -> Result<String> {
 
 fn main() {
     let case = std::env::args().nth(1).expect("a case");
+    if case.starts_with("time_blob") {
+        time_blob(&case).expect("setup");
+        return;
+    }
     if case.starts_with("time_") {
         time(&case).expect("setup");
         return;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check 6: the hooks, the tracing and the sessions of the Rust API,
+# Check 6: the hooks, the tracing, the sessions and the blobs of the Rust API,
 # as cases on both engines. Every shard is a folder with a part.sh that writes PART.tsv:
 # SAME|DIFF|FLAKY, case, original, ox-sqlite.
 # In CI each shard has a runner of its own (SHARDS); without SHARD all run here.
