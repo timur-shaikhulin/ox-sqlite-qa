@@ -4,7 +4,7 @@
 **SQLite version:** `2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916`
 **ox-sqlite commit:** `91e53cd63e171252e3e6eca67a18c431f4cf43b2`
 **Found by check:** 8 real projects (the test `test_the_cache_does_not_serve_a_store_deleted_and_recreated` of rtk)
-**Refuted by a fresh agent:** REVIEW
+**Refuted by a fresh agent:** attempted: it looked for documentation, an earlier issue, and luck in SQLite's result. It found that the refusal was announced as deliberate in a comment (below), so this issue is about a difference that users are not told of, and it corrected five statements
 
 ## Minimal reproduction
 
@@ -60,13 +60,17 @@ once more: Err("disk I/O error")
 rows after the old connection is closed: Err(SqliteFailure(Error { code: Unknown, extended_code: 1 }, Some("no such table: t")))
 ```
 
-The new database cannot be made until every connection to the old one is closed. If the program deletes `store.db-wal` and `store.db-shm` too, there is no difference.
+The new database cannot be made while a connection that has used the old one's log is open. When the program deleted `store.db-wal` and `store.db-shm` too, the results were the same as SQLite's (run 51660638206).
 
 ## Why a user would hit this
 
-A program keeps a connection (a pool, a cache for each thread), and its data file is deleted while it runs, by the user or by its own "clear" command. It then makes a new store. With SQLite it works; with ox-sqlite it gets "disk I/O error", which sounds like a broken disk. rtk has a test for exactly this case.
+A program keeps a connection (a pool, a cache for each thread), and its data file is deleted while it runs, by the user or by its own "clear" command. It then makes a new store. With SQLite it works while the old connection stays idle; with ox-sqlite it gets "disk I/O error", which sounds like a broken disk. rtk has a test for this case. It fails with 0 rows instead of 1, because rtk ignores the error of the insert: its data is lost silently.
 
-SQLite's documentation warns against deleting a file that is open, and two databases that write to one `-shm` file can damage each other. ox-sqlite refuses for that reason, and a test of its own expects the refusal (`a_database_moved_and_a_new_one_by_its_name` in `crates/ox-rusqlite/tests/excl.rs`). What a user cannot know: "Differences from rusqlite" in `docs/ox-rusqlite.md` says nothing about it, and the error does not say what to do.
+## This is deliberate, but not documented
+
+The refusal protects data: SQLite's documentation warns against deleting a file that is open, and here both databases would write to one `-shm` file. It was announced in [a comment on ox-sqlite#28](https://github.com/timur-shaikhulin/ox-sqlite/issues/28#issuecomment-7972168867): "One difference from C stays, on purpose: if a database is moved or removed without its `-shm` file while a connection to it stays open, a new WAL database under the old name fails with a disk I/O error until that connection is closed." A test expects it (`a_database_moved_and_a_new_one_by_its_name` in `crates/ox-rusqlite/tests/excl.rs`); by the same test the old connection cannot write after the refused attempt either ("database is locked").
+
+What a user cannot know: neither README.md nor "Differences from rusqlite" in `docs/ox-rusqlite.md` says it, and the error does not tell what to do.
 
 ox-sqlite#207 is about the same shared file, in another situation: there the old database has no log, the new one is made, and a read by the old connection stops it later.
 
