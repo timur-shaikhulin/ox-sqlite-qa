@@ -441,7 +441,8 @@ unsafe extern "C" fn mem_column(
         env.log.lock().unwrap().push("xcol_nochange".into());
         return OK;
     }
-    let row = &(*mc.rows)[mc.idx].1;
+    let rows = &*mc.rows;
+    let row = &rows[mc.idx].1;
     if col == 0 {
         sqlite3_result_int64(ctx, row.a);
     } else {
@@ -457,7 +458,8 @@ unsafe extern "C" fn mem_column(
 
 unsafe extern "C" fn mem_rowid(cur: *mut sqlite3_vtab_cursor, rowid: *mut sqlite3_int64) -> c_int {
     let mc = &*cur.cast::<MyCursor>();
-    *rowid = (*mc.rows)[mc.idx].0;
+    let rows = &*mc.rows;
+    *rowid = rows[mc.idx].0;
     OK
 }
 
@@ -1622,7 +1624,8 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             }
             unsafe extern "C" fn col_wr(cur: *mut sqlite3_vtab_cursor, ctx: *mut sqlite3_context, col: c_int) -> c_int {
                 let wc = &*cur.cast::<WrCur>();
-                let (k, v) = &(*wc.rows)[wc.idx];
+                let rows = &*wc.rows;
+                let (k, v) = &rows[wc.idx];
                 if col == 0 {
                     sqlite3_result_text(ctx, k.as_ptr().cast(), k.len() as c_int, SQLITE_TRANSIENT());
                 } else {
@@ -1868,12 +1871,14 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             }
             unsafe extern "C" fn xcol_r(cur: *mut sqlite3_vtab_cursor, ctx: *mut sqlite3_context, _col: c_int) -> c_int {
                 let mc = &*cur.cast::<MyCursor>();
-                sqlite3_result_int64(ctx, (*mc.rows)[mc.idx].0);
+                let rows = &*mc.rows;
+                sqlite3_result_int64(ctx, rows[mc.idx].0);
                 OK
             }
             unsafe extern "C" fn xrid_r(cur: *mut sqlite3_vtab_cursor, rid: *mut sqlite3_int64) -> c_int {
                 let mc = &*cur.cast::<MyCursor>();
-                *rid = (*mc.rows)[mc.idx].0;
+                let rows = &*mc.rows;
+                *rid = rows[mc.idx].0;
                 OK
             }
             unsafe extern "C" fn xeof_r(cur: *mut sqlite3_vtab_cursor) -> c_int {
