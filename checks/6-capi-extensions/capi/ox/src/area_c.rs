@@ -34,6 +34,9 @@ pub const CASES: &[&str] = &[
     "snprintf_char_repeat_and_width",
     "str_appendf_error_sticky",
     "val_subtype_json_integration",
+    "str_finish_empty_and_reset",
+    "snprintf_edge_verbs",
+    "val_subtype_cte_view_union",
 ];
 
 fn fn_sub_make(l: &mut Library, ctx: Option<Handle<sqlite3_context>>, args: &[Handle<sqlite3_value>]) {
@@ -699,6 +702,53 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 &mut l,
                 db,
                 "SELECT json_array(sub_make('{\"k\":1}', 74)), json_array(sub_make('{\"k\":1}', 0)), sub_read(json_object('x', 1))",
+            ));
+            let _ = l.sqlite3_close(db);
+            r
+        }
+        "str_finish_empty_and_reset" => {
+            let s1 = l.sqlite3_str_new(None).unwrap();
+            let o1 = l.sqlite3_str_finish(s1).map(|c| c.to_string_lossy().into_owned()).unwrap_or("None".into());
+
+            let s2 = l.sqlite3_str_new(None).unwrap();
+            l.sqlite3_str_appendall(s2, c"abc");
+            l.sqlite3_str_reset(s2);
+            let o2 = l.sqlite3_str_finish(s2).map(|c| c.to_string_lossy().into_owned()).unwrap_or("None".into());
+
+            let s3 = l.sqlite3_str_new(None).unwrap();
+            l.sqlite3_str_appendall(s3, c"xyz");
+            l.sqlite3_str_truncate(s3, 0);
+            let o3 = l.sqlite3_str_finish(s3).map(|c| c.to_string_lossy().into_owned()).unwrap_or("None".into());
+
+            format!("{o1}|{o2}|{o3}")
+        }
+        "snprintf_edge_verbs" => {
+            let mut buf = [0u8; 256];
+            l.sqlite3_snprintf(
+                Some(&mut buf),
+                c"%#.0o|%.0d|%+05d|%hhd|%p|%*.*s",
+                &mut [
+                    Arg::Int(0),
+                    Arg::Int(0),
+                    Arg::Int(7),
+                    Arg::Int(300),
+                    Arg::Ptr(0),
+                    Arg::Int(6),
+                    Arg::Int(2),
+                    Arg::Text(c"abcd"),
+                ],
+            );
+            CStr::from_bytes_until_nul(&buf).unwrap().to_string_lossy().into_owned()
+        }
+        "val_subtype_cte_view_union" => {
+            let db = open_mem(&mut l);
+            l.sqlite3_create_function(db, c"sub_make", 2, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_RESULT_SUBTYPE, Some(Box::new(fn_sub_make)), None, None).unwrap();
+            l.sqlite3_create_function(db, c"sub_read", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_SUBTYPE, Some(Box::new(fn_sub_read)), None, None).unwrap();
+            exec_ok(&mut l, db, "CREATE VIEW v AS SELECT sub_make('v', 55) AS x");
+            let r = fmt_rows(query_strs(
+                &mut l,
+                db,
+                "WITH c AS (SELECT sub_make('c', 33) AS x) SELECT sub_read((SELECT x FROM c)), sub_read((SELECT x FROM v)), (SELECT group_concat(sub_read(x)) FROM (SELECT sub_make('u1', 11) AS x UNION ALL SELECT sub_make('u2', 22)))",
             ));
             let _ = l.sqlite3_close(db);
             r

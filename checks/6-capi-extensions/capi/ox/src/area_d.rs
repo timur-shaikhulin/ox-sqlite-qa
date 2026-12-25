@@ -36,6 +36,8 @@ pub const CASES: &[&str] = &[
     "auto_extension_error_on_open",
     "auto_extension_reset",
     "control_version",
+    "vfs_deterministic_time_and_random",
+    "db_config_more_flags_and_reset_db",
 ];
 
 #[derive(Default)]
@@ -520,9 +522,11 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
         "db_config_invalid_op" => {
             let db = open_mem(&mut l);
             let mut cur = -1i32;
-            let e = l.sqlite3_db_config(db, DbConfig(999999), &mut [Arg::Int(0), Arg::OutInt(&mut cur)]).map_err(|e| fmt_ox_err(&e)).unwrap_err();
+            let rc = l.sqlite3_db_config(db, DbConfig(999999), &mut [Arg::Int(0), Arg::OutInt(&mut cur)]).map_or_else(|e| e.code, |()| 0);
+            let e = l.sqlite3_errcode(db);
+            let m = l.sqlite3_errmsg(db).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
             let _ = l.sqlite3_close(db);
-            e
+            format!("{rc}:{e}:{m}")
         }
         "txn_state_main_temp_attach" => {
             let db = open_mem(&mut l);
@@ -788,6 +792,45 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             let n = l.sqlite3_libversion_number();
             let sid = l.sqlite3_sourceid().map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
             format!("{v}|{n}|{sid}")
+        }
+        "vfs_deterministic_time_and_random" => {
+            let st: VSt = Default::default();
+            let io = l.table(make_io_methods(&st));
+            let vfs = l.table(make_vfs(&st, io, c"memqa"));
+            l.sqlite3_vfs_register(vfs, 0).unwrap();
+            let db = l.sqlite3_open_v2(c"dt.db", OpenFlags::SQLITE_OPEN_READWRITE | OpenFlags::SQLITE_OPEN_CREATE, Some("memqa")).unwrap();
+            let r = fmt_rows(query_strs(&mut l, db, "SELECT unixepoch('now'), datetime('now'), hex(randomblob(8)), random()"));
+            l.sqlite3_close(db).unwrap();
+            l.sqlite3_vfs_unregister(vfs).unwrap();
+            r
+        }
+        "db_config_more_flags_and_reset_db" => {
+            let db = open_mem(&mut l);
+            exec_ok(&mut l, db, "CREATE TABLE t(x); INSERT INTO t VALUES (1); CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END;");
+            let mut res = Vec::new();
+            for op in [
+                DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
+                DbConfig::SQLITE_DBCONFIG_TRIGGER_EQP,
+                DbConfig::SQLITE_DBCONFIG_LEGACY_ALTER_TABLE,
+                DbConfig::SQLITE_DBCONFIG_STMT_SCANSTATUS,
+            ] {
+                let mut cur = -1i32;
+                let rc1 = l.sqlite3_db_config(db, op, &mut [Arg::Int(-1), Arg::OutInt(&mut cur)]).map_or_else(|e| e.code, |()| 0);
+                let mut nxt = -1i32;
+                let rc2 = l.sqlite3_db_config(db, op, &mut [Arg::Int(if cur == 0 { 1 } else { 0 }), Arg::OutInt(&mut nxt)]).map_or_else(|e| e.code, |()| 0);
+                res.push(format!("{}=({rc1},{cur}->{rc2},{nxt})", op.0));
+            }
+            let mut ws = -1i32;
+            let rc_ws = l.sqlite3_db_config(db, DbConfig::SQLITE_DBCONFIG_WRITABLE_SCHEMA, &mut [Arg::Int(1), Arg::OutInt(&mut ws)]).map_or_else(|e| e.code, |()| 0);
+            let upd_sm = exec_res(&mut l, db, "UPDATE sqlite_schema SET name = name WHERE 0");
+            let rc_ws0 = l.sqlite3_db_config(db, DbConfig::SQLITE_DBCONFIG_WRITABLE_SCHEMA, &mut [Arg::Int(0), Arg::OutInt(&mut ws)]).map_or_else(|e| e.code, |()| 0);
+            let mut rst = -1i32;
+            let rc_rst = l.sqlite3_db_config(db, DbConfig::SQLITE_DBCONFIG_RESET_DATABASE, &mut [Arg::Int(1), Arg::OutInt(&mut rst)]).map_or_else(|e| e.code, |()| 0);
+            exec_ok(&mut l, db, "VACUUM");
+            let _ = l.sqlite3_db_config(db, DbConfig::SQLITE_DBCONFIG_RESET_DATABASE, &mut [Arg::Int(0), Arg::OutInt(&mut rst)]);
+            let after = fmt_rows(query_strs(&mut l, db, "SELECT count(*) FROM sqlite_schema"));
+            let _ = l.sqlite3_close(db);
+            format!("{}|ws={rc_ws},{upd_sm:?},{rc_ws0}|rst={rc_rst},{after}", res.join(","))
         }
         _ => unreachable!(),
     };

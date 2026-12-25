@@ -38,6 +38,8 @@ pub const CASES: &[&str] = &[
     "auto_extension_error_on_open",
     "auto_extension_reset",
     "control_version",
+    "vfs_deterministic_time_and_random",
+    "db_config_more_flags_and_reset_db",
 ];
 
 #[derive(Default)]
@@ -611,9 +613,10 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 let db = open_mem();
                 let mut cur: c_int = -1;
                 let rc = sqlite3_db_config(db, 999999, 0 as c_int, &mut cur as *mut c_int);
-                let e = db_err(db, rc);
+                let e = sqlite3_errcode(db);
+                let m = cstr_opt(sqlite3_errmsg(db)).unwrap_or_default();
                 sqlite3_close(db);
-                e
+                format!("{rc}:{e}:{m}")
             }
             "txn_state_main_temp_attach" => {
                 let db = open_mem();
@@ -903,6 +906,44 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 let n = sqlite3_libversion_number();
                 let sid = cstr_opt(sqlite3_sourceid()).unwrap_or_default();
                 format!("{v}|{n}|{sid}")
+            }
+            "vfs_deterministic_time_and_random" => {
+                let mut vfs = make_vfs(c"memqa");
+                sqlite3_vfs_register(&mut vfs, 0);
+                let mut db = null_mut();
+                sqlite3_open_v2(c"dt.db".as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, c"memqa".as_ptr());
+                let r = fmt_rows(query_strs(db, "SELECT unixepoch('now'), datetime('now'), hex(randomblob(8)), random()"));
+                sqlite3_close(db);
+                sqlite3_vfs_unregister(&mut vfs);
+                r
+            }
+            "db_config_more_flags_and_reset_db" => {
+                let db = open_mem();
+                exec_ok(db, "CREATE TABLE t(x); INSERT INTO t VALUES (1); CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END;");
+                let mut res = Vec::new();
+                for op in [
+                    SQLITE_DBCONFIG_ENABLE_QPSG,
+                    SQLITE_DBCONFIG_TRIGGER_EQP,
+                    SQLITE_DBCONFIG_LEGACY_ALTER_TABLE,
+                    SQLITE_DBCONFIG_STMT_SCANSTATUS,
+                ] {
+                    let mut cur: c_int = -1;
+                    let rc1 = sqlite3_db_config(db, op, -1 as c_int, &mut cur as *mut c_int);
+                    let mut nxt: c_int = -1;
+                    let rc2 = sqlite3_db_config(db, op, if cur == 0 { 1 } else { 0 } as c_int, &mut nxt as *mut c_int);
+                    res.push(format!("{op}=({rc1},{cur}->{rc2},{nxt})"));
+                }
+                let mut ws: c_int = -1;
+                let rc_ws = sqlite3_db_config(db, SQLITE_DBCONFIG_WRITABLE_SCHEMA, 1 as c_int, &mut ws as *mut c_int);
+                let upd_sm = exec_res(db, "UPDATE sqlite_schema SET name = name WHERE 0");
+                let rc_ws0 = sqlite3_db_config(db, SQLITE_DBCONFIG_WRITABLE_SCHEMA, 0 as c_int, &mut ws as *mut c_int);
+                let mut rst: c_int = -1;
+                let rc_rst = sqlite3_db_config(db, SQLITE_DBCONFIG_RESET_DATABASE, 1 as c_int, &mut rst as *mut c_int);
+                exec_ok(db, "VACUUM");
+                let _ = sqlite3_db_config(db, SQLITE_DBCONFIG_RESET_DATABASE, 0 as c_int, &mut rst as *mut c_int);
+                let after = fmt_rows(query_strs(db, "SELECT count(*) FROM sqlite_schema"));
+                sqlite3_close(db);
+                format!("{}|ws={rc_ws},{upd_sm:?},{rc_ws0}|rst={rc_rst},{after}", res.join(","))
             }
             _ => unreachable!(),
         };

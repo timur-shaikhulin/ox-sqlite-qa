@@ -38,6 +38,8 @@ pub const CASES: &[&str] = &[
     "fts5_aux_non_fts5_match_error",
     "fts5_aux_contentless",
     "fts5_aux_order_by_rank",
+    "fts5_aux_xquery_phrase_abort_err",
+    "fts5_tok_colocated_offset_and_prefix",
 ];
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -473,6 +475,31 @@ fn aux_inspect(
             let rid = l.Fts5ExtensionApi_xRowid(x, f);
             l.sqlite3_result_double(ctx, -(n as f64) + (rid as f64) * 0.001);
         }
+        18 => {
+            let stop_mode = if args.len() > 1 { l.sqlite3_value_int(args[1]) } else { 0 };
+            let hits = Arc::new(Mutex::new(Vec::<String>::new()));
+            let hits_c = hits.clone();
+            let rc = l.Fts5ExtensionApi_xQueryPhrase(
+                x,
+                f,
+                0,
+                Some(Box::new(move |l: &mut Library, x2: Option<Handle<Fts5ExtensionApi>>, f2: Option<Handle<Fts5Context>>| {
+                    let (x2, f2) = (x2.unwrap(), f2.unwrap());
+                    let rid = l.Fts5ExtensionApi_xRowid(x2, f2);
+                    let mut g = hits_c.lock().unwrap();
+                    g.push(rid.to_string());
+                    if stop_mode == 1 && g.len() >= 2 {
+                        return SQLITE_DONE;
+                    }
+                    if stop_mode == 2 && g.len() >= 2 {
+                        return SQLITE_ERROR;
+                    }
+                    SQLITE_OK
+                })),
+            );
+            let list = hits.lock().unwrap().join(",");
+            l.sqlite3_result_text(ctx, Some(format!("rc={rc}:[{list}]").as_bytes()));
+        }
         _ => l.sqlite3_result_text(ctx, Some(b"unknown_mode")),
     }
 }
@@ -720,8 +747,20 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             format!("{r1}||{r2}")
         }
         "fts5_aux_order_by_rank" => {
-            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING fts5(x, rank='inspect(17)'); INSERT INTO t VALUES ('a'), ('a a a'), ('a a')");
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING fts5(x); INSERT INTO t(t, rank) VALUES('rank', 'inspect(17)'); INSERT INTO t VALUES ('a'), ('a a a'), ('a a')");
             fmt_rows(query_strs(&mut l, db, "SELECT rowid, round(rank, 4) FROM t WHERE t MATCH 'a' ORDER BY rank"))
+        }
+        "fts5_aux_xquery_phrase_abort_err" => {
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING fts5(x); INSERT INTO t VALUES ('k'), ('k'), ('k'), ('k')");
+            let r1 = fmt_rows(query_strs(&mut l, db, "SELECT inspect(t, 18, 1) FROM t WHERE t MATCH 'k' LIMIT 1"));
+            let r2 = fmt_rows(query_strs(&mut l, db, "SELECT inspect(t, 18, 2) FROM t WHERE t MATCH 'k' LIMIT 1"));
+            format!("{r1}||{r2}")
+        }
+        "fts5_tok_colocated_offset_and_prefix" => {
+            assert_eq!(reg_tok(&mut l, api, c"t2", 2), SQLITE_OK);
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING fts5(x, tokenize='t2')");
+            exec_ok(&mut l, db, "INSERT INTO t VALUES ('big house'), ('tiny room')");
+            fmt_rows(query_strs(&mut l, db, "SELECT rowid, highlight(t, 0, '[', ']'), snippet(t, 0, '<', '>', '...', 5), offsets(t) FROM t WHERE t MATCH 'lar*'"))
         }
         _ => unreachable!(),
     };

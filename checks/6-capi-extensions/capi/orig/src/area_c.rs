@@ -36,6 +36,9 @@ pub const CASES: &[&str] = &[
     "snprintf_char_repeat_and_width",
     "str_appendf_error_sticky",
     "val_subtype_json_integration",
+    "str_finish_empty_and_reset",
+    "snprintf_edge_verbs",
+    "val_subtype_cte_view_union",
 ];
 
 extern "C" {
@@ -158,11 +161,13 @@ unsafe extern "C" fn fn_numtype(ctx: *mut sqlite3_context, _n: c_int, args: *mut
 }
 
 // Writable VTab for nochange testing
+#[repr(C)]
 struct NcTable {
     _base: sqlite3_vtab,
     rows: BTreeMap<i64, (i64, i64)>,
     log: Vec<String>,
 }
+#[repr(C)]
 struct NcCursor {
     _base: sqlite3_vtab_cursor,
     keys: Vec<i64>,
@@ -720,6 +725,57 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 let r = fmt_rows(query_strs(
                     db,
                     "SELECT json_array(sub_make('{\"k\":1}', 74)), json_array(sub_make('{\"k\":1}', 0)), sub_read(json_object('x', 1))",
+                ));
+                sqlite3_close(db);
+                r
+            }
+            "str_finish_empty_and_reset" => {
+                let s1 = sqlite3_str_new(null_mut());
+                let f1 = sqlite3_str_finish(s1);
+                let o1 = cstr_opt(f1).unwrap_or("None".into());
+                if !f1.is_null() { sqlite3_free(f1.cast()); }
+
+                let s2 = sqlite3_str_new(null_mut());
+                sqlite3_str_appendall(s2, c"abc".as_ptr());
+                sqlite3_str_reset(s2);
+                let f2 = sqlite3_str_finish(s2);
+                let o2 = cstr_opt(f2).unwrap_or("None".into());
+                if !f2.is_null() { sqlite3_free(f2.cast()); }
+
+                let s3 = sqlite3_str_new(null_mut());
+                sqlite3_str_appendall(s3, c"xyz".as_ptr());
+                sqlite3_str_truncate(s3, 0);
+                let f3 = sqlite3_str_finish(s3);
+                let o3 = cstr_opt(f3).unwrap_or("None".into());
+                if !f3.is_null() { sqlite3_free(f3.cast()); }
+
+                format!("{o1}|{o2}|{o3}")
+            }
+            "snprintf_edge_verbs" => {
+                let mut buf = [0u8; 256];
+                sqlite3_snprintf(
+                    256,
+                    buf.as_mut_ptr().cast(),
+                    c"%#.0o|%.0d|%+05d|%hhd|%p|%*.*s".as_ptr(),
+                    0 as c_int,
+                    0 as c_int,
+                    7 as c_int,
+                    300 as c_int,
+                    null::<c_void>(),
+                    6 as c_int,
+                    2 as c_int,
+                    c"abcd".as_ptr(),
+                );
+                CStr::from_bytes_until_nul(&buf).unwrap().to_string_lossy().into_owned()
+            }
+            "val_subtype_cte_view_union" => {
+                let db = open_mem();
+                sqlite3_create_function(db, c"sub_make".as_ptr(), 2, SQLITE_UTF8 | SQLITE_RESULT_SUBTYPE, null_mut(), Some(fn_sub_make), None, None);
+                sqlite3_create_function(db, c"sub_read".as_ptr(), 1, SQLITE_UTF8 | SQLITE_SUBTYPE, null_mut(), Some(fn_sub_read), None, None);
+                exec_ok(db, "CREATE VIEW v AS SELECT sub_make('v', 55) AS x");
+                let r = fmt_rows(query_strs(
+                    db,
+                    "WITH c AS (SELECT sub_make('c', 33) AS x) SELECT sub_read((SELECT x FROM c)), sub_read((SELECT x FROM v)), (SELECT group_concat(sub_read(x)) FROM (SELECT sub_make('u1', 11) AS x UNION ALL SELECT sub_make('u2', 22)))",
                 ));
                 sqlite3_close(db);
                 r

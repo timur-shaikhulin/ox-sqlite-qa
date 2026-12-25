@@ -35,6 +35,9 @@ pub const CASES: &[&str] = &[
     "utf16_create_collation16_replace_and_drop",
     "utf16_collation_needed16",
     "utf16_db_encoding_mixed",
+    "utf16_result_text16_bom_only",
+    "utf16_column_text16_real_and_blob",
+    "utf16_collation16_utf8_rep_and_replace",
 ];
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -181,12 +184,19 @@ unsafe extern "C" fn fn_inspect_val16(
     args: *mut *mut sqlite3_value,
 ) {
     let v = *args;
-    let enc0 = sqlite3_value_encoding(v);
+    let enc0 = if sqlite3_value_type(v) == SQLITE_TEXT {
+        sqlite3_value_encoding(v).to_string()
+    } else {
+        "nt".to_string()
+    };
     let b16 = sqlite3_value_bytes16(v);
     let t16 = cstr16_endian(sqlite3_value_text16(v), None).map(|x| fmt_u16(&x)).unwrap_or("None".into());
+    let enc1 = if sqlite3_value_type(v) == SQLITE_TEXT { sqlite3_value_encoding(v).to_string() } else { "nt".to_string() };
     let tle = cstr16_endian(sqlite3_value_text16le(v), Some(false)).map(|x| fmt_u16(&x)).unwrap_or("None".into());
+    let enc2 = if sqlite3_value_type(v) == SQLITE_TEXT { sqlite3_value_encoding(v).to_string() } else { "nt".to_string() };
     let tbe = cstr16_endian(sqlite3_value_text16be(v), Some(true)).map(|x| fmt_u16(&x)).unwrap_or("None".into());
-    let s = format!("enc={enc0},b16={b16},n={t16},le={tle},be={tbe}");
+    let enc3 = if sqlite3_value_type(v) == SQLITE_TEXT { sqlite3_value_encoding(v).to_string() } else { "nt".to_string() };
+    let s = format!("enc={enc0}/{enc1}/{enc2}/{enc3},b16={b16},n={t16},le={tle},be={tbe}");
     let cs = CString::new(s).unwrap();
     sqlite3_result_text(ctx, cs.as_ptr(), cs.as_bytes().len() as c_int, SQLITE_TRANSIENT());
 }
@@ -721,6 +731,58 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 sqlite3_finalize(st);
                 sqlite3_close(db);
                 format!("{c0}|{c1}")
+            }
+            "utf16_result_text16_bom_only" => {
+                unsafe extern "C" fn fn_bom(ctx: *mut sqlite3_context, _n: c_int, args: *mut *mut sqlite3_value) {
+                    match sqlite3_value_int(*args) {
+                        0 => sqlite3_result_text16(ctx, [0xFFu8, 0xFE].as_ptr().cast(), 2, SQLITE_TRANSIENT()),
+                        1 => sqlite3_result_text16le(ctx, [0xFEu8, 0xFF].as_ptr().cast(), 2, SQLITE_TRANSIENT()),
+                        _ => sqlite3_result_text16be(ctx, [0xFFu8, 0xFE].as_ptr().cast(), 2, SQLITE_TRANSIENT()),
+                    }
+                }
+                let db = open_mem();
+                sqlite3_create_function(db, c"bom16".as_ptr(), 1, SQLITE_UTF8, null_mut(), Some(fn_bom), None, None);
+                let mut st = null_mut();
+                sqlite3_prepare_v2(db, c"SELECT typeof(bom16(0)), length(bom16(0)), length(bom16(1)), length(bom16(2)), length(?1)".as_ptr(), -1, &mut st, null_mut());
+                sqlite3_bind_text16(st, 1, [0xFFu8, 0xFE].as_ptr().cast(), 2, SQLITE_TRANSIENT());
+                sqlite3_step(st);
+                let out = format!(
+                    "{},{},{},{},{}",
+                    cstr_opt(sqlite3_column_text(st, 0).cast()).unwrap_or_default(),
+                    sqlite3_column_int(st, 1),
+                    sqlite3_column_int(st, 2),
+                    sqlite3_column_int(st, 3),
+                    sqlite3_column_int(st, 4)
+                );
+                sqlite3_finalize(st);
+                sqlite3_close(db);
+                out
+            }
+            "utf16_column_text16_real_and_blob" => {
+                let db = open_mem();
+                let mut st = null_mut();
+                sqlite3_prepare_v2(db, c"SELECT -0.0, 1e30, 9e999, -9e999, 0.0/0.0, x'0041', x'410042'".as_ptr(), -1, &mut st, null_mut());
+                sqlite3_step(st);
+                let mut out = Vec::new();
+                for i in 0..7 {
+                    let b = sqlite3_column_bytes16(st, i);
+                    let t = fmt_u16_opt(sqlite3_column_text16(st, i));
+                    out.push(format!("{i}=({b}:{t})"));
+                }
+                sqlite3_finalize(st);
+                sqlite3_close(db);
+                out.join(";")
+            }
+            "utf16_collation16_utf8_rep_and_replace" => {
+                let db = open_mem();
+                let n = str_to_u16_nul("u8c16");
+                let rc1 = sqlite3_create_collation16(db, n.as_ptr().cast(), SQLITE_UTF8, (1usize) as *mut c_void, Some(cmp_log));
+                exec_ok(db, "CREATE TABLE t(s TEXT); INSERT INTO t VALUES ('b'), ('a'), ('c')");
+                let r1 = fmt_rows(query_strs(db, "SELECT s FROM t ORDER BY s COLLATE u8c16"));
+                let rc2 = sqlite3_create_collation16(db, n.as_ptr().cast(), SQLITE_UTF8, (2usize) as *mut c_void, Some(cmp_log));
+                let r2 = fmt_rows(query_strs(db, "SELECT s FROM t ORDER BY s COLLATE u8c16"));
+                sqlite3_close(db);
+                format!("{rc1},{rc2}:{r1}|{r2}|log={}", log_take())
             }
             _ => unreachable!(),
         };
