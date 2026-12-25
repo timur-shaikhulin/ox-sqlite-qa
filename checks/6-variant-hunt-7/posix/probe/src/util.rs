@@ -1,0 +1,145 @@
+#![allow(dead_code)]
+use rusqlite::{Connection, Error, Result};
+use std::env;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+pub fn err_code(e: &Error) -> String {
+    match e.sqlite_extended_error_code() {
+        Some(c) => format!("err({c})"),
+        None => format!("err({e})"),
+    }
+}
+
+pub fn say<T: std::fmt::Display>(r: Result<T>) -> String {
+    match r {
+        Ok(v) => v.to_string(),
+        Err(e) => err_code(&e),
+    }
+}
+
+pub fn say_ok(r: Result<()>) -> String {
+    match r {
+        Ok(()) => "ok".to_string(),
+        Err(e) => err_code(&e),
+    }
+}
+
+pub fn int(c: &Connection, sql: &str) -> Result<i64> {
+    c.query_row(sql, [], |r| r.get(0))
+}
+
+pub fn text(c: &Connection, sql: &str) -> Result<String> {
+    c.query_row(sql, [], |r| r.get(0))
+}
+
+pub fn integrity(c: &Connection) -> String {
+    say(text(c, "PRAGMA integrity_check"))
+}
+
+pub fn beside(db: &Path, suffix: &str) -> PathBuf {
+    PathBuf::from(format!("{}{suffix}", db.display()))
+}
+
+pub fn list_files(dir: &Path) -> String {
+    let mut names: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names.join(",")
+}
+
+pub fn shell(db: &Path, sql: &str) -> String {
+    let bin = env::var("ORIG_SQLITE3").expect("ORIG_SQLITE3");
+    let o = Command::new(bin)
+        .arg("-batch")
+        .arg(db)
+        .arg(sql)
+        .output()
+        .expect("run ORIG_SQLITE3");
+    let out = String::from_utf8_lossy(&o.stdout).trim().replace('\n', " ");
+    let err = String::from_utf8_lossy(&o.stderr).trim().replace('\n', " ");
+    if o.status.success() {
+        if out.is_empty() { "ok".into() } else { out }
+    } else {
+        format!("exit={}:{err}", o.status.code().unwrap_or(-1))
+    }
+}
+
+pub fn bin_var(name: &str) -> String {
+    env::var(name).unwrap_or_else(|_| env::current_exe().unwrap().display().to_string())
+}
+
+pub fn spawn_role(bin: &str, role: &str, args: &[&str]) -> Child {
+    let mut cmd = Command::new(bin);
+    cmd.arg("child").arg(role);
+    for a in args {
+        cmd.arg(a);
+    }
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("spawn child")
+}
+
+pub fn wait_ready(c: &mut Child) {
+    let mut buf = [0u8; 6];
+    c.stdout.as_mut().unwrap().read_exact(&mut buf).expect("read READY");
+    assert_eq!(&buf, b"READY\n");
+}
+
+pub fn kill_and_wait(mut c: Child) {
+    let _ = c.kill();
+    let _ = c.wait();
+}
+
+pub fn read_line(c: &mut Child) -> String {
+    let mut line = String::new();
+    let mut br = BufReader::new(c.stdout.as_mut().unwrap());
+    br.read_line(&mut line).expect("read child line");
+    line.trim().to_string()
+}
+
+pub fn spawn_fcntl_holder(lock_dir: &Path, count: usize, churn: bool) -> Child {
+    let script = if churn {
+        r#"
+import fcntl, os, sys, select
+d, n = sys.argv[1], int(sys.argv[2])
+fds = []
+for i in range(n):
+    f = open(os.path.join(d, f"l{i}"), "a+")
+    fcntl.lockf(f, fcntl.LOCK_EX)
+    fds.append(f)
+sys.stdout.write("READY\n")
+sys.stdout.flush()
+while not select.select([sys.stdin], [], [], 0)[0]:
+    for f in fds[:20]:
+        fcntl.lockf(f, fcntl.LOCK_UN)
+        fcntl.lockf(f, fcntl.LOCK_EX)
+"#
+    } else {
+        r#"
+import fcntl, os, sys
+d, n = sys.argv[1], int(sys.argv[2])
+fds = []
+for i in range(n):
+    f = open(os.path.join(d, f"l{i}"), "a+")
+    fcntl.lockf(f, fcntl.LOCK_EX)
+    fds.append(f)
+sys.stdout.write("READY\n")
+sys.stdout.flush()
+sys.stdin.read()
+"#
+    };
+    let mut c = Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .arg(lock_dir)
+        .arg(count.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn python3 fcntl holder");
+    wait_ready(&mut c);
+    c
+}
