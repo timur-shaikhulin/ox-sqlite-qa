@@ -1,0 +1,31 @@
+memory_value	177	fixed	-	-
+memory_value_file	177	fixed	-	-
+memory_rows	177	fixed	-	-
+memory_cache	177	fixed	-	-
+memory_index	177	fixed	-	-
+memory_vacuum	177	open	-	out of memory
+attached_during.ox-c	180	open	-	disk I/O error
+attached_during.c-ox	180	fixed	-	-
+attached_during.ox-ox	180	fixed	-	-
+attached_after.ox-c	180	open	-	disk I/O error
+attached_after.c-ox	180	fixed	-	-
+attached_after.ox-ox	180	fixed	-	-
+path_japanese	182	open	-	unable to open
+name_backslash	183	open	-	database_list: .*/C:/
+name_forward	183	open	-	database_list: .*/C:/
+name_relative	183	open	-	database_list: .*/C:/
+name_lower_drive	183	open	-	database_list: .*/C:/
+others_delete	184	open	-	readonly|: ok
+others_truncate	184	open	-	readonly|: ok
+others_persist	184	open	-	readonly|: ok
+others_wal	184	open	-	readonly|: ok
+journal_deleted	184	accepted	-	disk I/O error|: ok
+zone_europe	185	fixed	-	-
+zone_eastern	185	fixed	-	-
+zone_eastern_off	185	fixed	-	-
+zone_lord_howe	185	fixed	-	-
+zone_india	185	fixed	-	-
+zone_own_europe	185	open	-	local time unavailable
+zone_own_eastern	185	open	-	local time unavailable
+zone_own_lord_howe	185	open	-	local time unavailable
+zone_own_nepal	185	open	-	local time unavailable

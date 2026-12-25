@@ -1,0 +1,9 @@
+[package]
+name = "probe"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+# run.sh appends the dependency `rusqlite`: rusqlite over SQLite's C, or ox-rusqlite under that name.
+[dependencies]
