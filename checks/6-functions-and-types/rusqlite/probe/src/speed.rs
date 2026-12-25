@@ -40,7 +40,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             })?;
             c.execute_batch(
                 "CREATE TABLE nums(x INTEGER);
-                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 1800000)
+                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 5400000)
                  INSERT INTO nums SELECT n FROM cnt;",
             )?;
             let mut s = c.prepare("SELECT sum(add1(x)) FROM nums")?;

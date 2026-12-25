@@ -133,7 +133,7 @@ s09	checks/6-variant-hunt-5/repro/api-vtab-error-texts.sh	197	open
 s09	checks/6-variant-hunt-5/repro/api-vtab-index-text.sh	204	open
 s09	checks/6-variant-hunt-5/repro/session-iterate-stream-refused.sh	192	open
 s10	checks/6-out-of-descriptors/repro/no-descriptor-for-a-temporary-file.sh	256	open
-s10	checks/6-out-of-descriptors/repro/out-of-descriptors-waits-for-a-lock.sh	255	open
+s10	checks/6-out-of-descriptors/repro/out-of-descriptors-waits-for-a-lock.sh	255	fixed
 s10	checks/6-shared-memory/repro/attached-shared-memory-is-not-shared.sh	258	open
 s10	checks/6-shared-memory/repro/shared-memory-with-the-vfs-named.sh	257	open
 s10	checks/6-variant-hunt-3/repro/asinh-acosh-oldest-rust.sh	92	fixed
