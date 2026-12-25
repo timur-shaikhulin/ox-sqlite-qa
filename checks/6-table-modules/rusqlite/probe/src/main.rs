@@ -285,7 +285,7 @@ fn time(case: &str, dir: &Path) -> Result<u128> {
         "time_csv_count" | "time_csv_lengths" => {
             let path = dir.join("many.csv");
             let mut f = std::io::BufWriter::new(std::fs::File::create(&path).expect("the file"));
-            (0..800_000).for_each(|i| writeln!(f, "{i},name {i},{}.5,\"quoted, {i}\"", i * 7).expect("a row"));
+            (0..1_600_000).for_each(|i| writeln!(f, "{i},name {i},{}.5,\"quoted, {i}\"", i * 7).expect("a row"));
             f.into_inner().expect("the file");
             c.execute_batch(&format!("CREATE VIRTUAL TABLE v USING csv(filename='{}')", path.display()))?;
             if case == "time_csv_count" { "SELECT count(*) FROM v" } else { "SELECT sum(length(c1) + length(c3)) FROM v" }

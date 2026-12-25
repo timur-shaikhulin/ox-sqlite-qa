@@ -213,7 +213,7 @@ fn time(case: &str) -> Result<()> {
     let mut c = match case {
         "time_commit_hook" | "time_authorizer" => filled(1, 9)?,
         "time_preupdate_update_large_unread" => filled(900, 1_000_000)?,
-        "time_progress_every_1000" => filled(3 * million, 9)?,
+        "time_progress_every_1000" => filled(6 * million, 9)?,
         _ => filled(million, 9)?,
     };
     let sql = match case {
