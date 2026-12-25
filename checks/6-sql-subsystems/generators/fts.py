@@ -497,4 +497,67 @@ def generate():
         ])
         cases.append((f"fts_cross_join_{idx:02d}", "\n".join(stmts)))
 
+    # Wave 2: FTS4 33+ and 65 columns (matchinfo 'b' bitvec multi-word!), docid i64 extremes, UPDATE docid (16 cases)
+    for ncol in (33, 65):
+        for order in ("ASC", "DESC"):
+            col_names = [f"c{i}" for i in range(ncol)]
+            stmts = [
+                HEADER,
+                f"CREATE VIRTUAL TABLE wide4 USING fts4({', '.join(col_names)}, order={order}, prefix='2');",
+            ]
+            for r_i in range(1, 12):
+                vals = [_q(f"tok{r_i%3} c{c} shared" if (c + r_i) % 7 == 0 else f"w{c}_{r_i}") for c in range(ncol)]
+                stmts.append(f"INSERT INTO wide4(docid, {', '.join(col_names)}) VALUES({r_i * 100}, {', '.join(vals)});")
+            stmts.extend([
+                "SELECT docid, hex(matchinfo(wide4, 'pcxnalbhys')), offsets(wide4) FROM wide4 WHERE wide4 MATCH 'shared AND tok1' ORDER BY docid;",
+                "SELECT docid, hex(matchinfo(wide4, 'b')) FROM wide4 WHERE wide4 MATCH '\"tok0 c0\" OR shared' ORDER BY docid;",
+                "INSERT INTO wide4(wide4) VALUES('integrity-check');",
+            ])
+            cases.append((f"fts4_wide_{ncol}_{order.lower()}", "\n".join(stmts)))
+
+    for idx in range(12):
+        r = random.Random(12000 + idx)
+        stmts = [
+            HEADER,
+            f"CREATE VIRTUAL TABLE ext4 USING fts4(a, b, order={'DESC' if idx % 2 else 'ASC'}, prefix='1,2');",
+            "INSERT INTO ext4(docid, a, b) VALUES(-9223372036854775808, 'mindoc alpha', 'beta'), (0, 'zerodoc alpha', 'gamma'), (9223372036854775807, 'maxdoc alpha', 'delta');",
+            "UPDATE ext4 SET docid = 42 WHERE docid = 0;",
+            "INSERT OR REPLACE INTO ext4(docid, a, b) VALUES(42, 'replaced alpha', 'epsilon');",
+            "SELECT docid, offsets(ext4), hex(matchinfo(ext4, 'pcxnalbhys')) FROM ext4 WHERE ext4 MATCH 'alpha' ORDER BY docid;",
+            "INSERT INTO ext4(ext4) VALUES('integrity-check');",
+            # FTS5 i64 extremes + tokendata=1 + crisismerge tiny transactions
+            f"CREATE VIRTUAL TABLE ext5 USING fts5(a, b, tokendata={idx % 2}, prefix='1 2');",
+            "INSERT INTO ext5(ext5, rank) VALUES('crisismerge', 2);",
+            "INSERT INTO ext5(ext5, rank) VALUES('pgsz', 64);",
+            "INSERT INTO ext5(rowid, a, b) VALUES(-9223372036854775808, 'minrow alpha', 'beta'), (0, 'zerorow alpha', 'gamma'), (9223372036854775807, 'maxrow alpha', 'delta');",
+        ]
+        for k in range(1, 35):
+            stmts.append(f"INSERT INTO ext5(rowid, a, b) VALUES({k}, {_q('w' + str(k % 7) + ' alpha ' + r.choice(['foo', 'bar', 'baz']))}, {_q('colb_' + str(k % 5))});")
+        stmts.extend([
+            "UPDATE ext5 SET rowid = 1000 WHERE rowid = 0;",
+            "DELETE FROM ext5 WHERE rowid IN (1, 5, 10, 15);",
+            "INSERT INTO ext5(ext5, rank) VALUES('merge', -20);",
+            "INSERT INTO ext5(ext5) VALUES('integrity-check');",
+            "SELECT rowid, bm25(ext5), highlight(ext5, 0, '[', ']') FROM ext5 WHERE ext5 MATCH 'alpha' ORDER BY rowid;",
+            "PRAGMA integrity_check;",
+        ])
+        cases.append((f"fts_i64_crisismerge_{idx:02d}", "\n".join(stmts)))
+
+    # FTS5 wide >32 cols + empty/NULL bm25 edge cases (10 cases)
+    for idx in range(10):
+        ncol = [35, 5, 33, 65, 16, 35, 5, 33, 65, 16][idx]
+        cols = [f"c{i}" for i in range(ncol)]
+        csz = idx % 2
+        dt = ["full", "col", "none"][idx % 3]
+        stmts = [
+            HEADER,
+            f"CREATE VIRTUAL TABLE f5w USING fts5({', '.join(cols)}, columnsize={csz}, detail={dt});",
+            f"INSERT INTO f5w(rowid, {', '.join(cols)}) VALUES(1, {', '.join(_q('hit' if i == (idx % ncol) else '') for i in range(ncol))});",
+            f"INSERT INTO f5w(rowid, {', '.join(cols)}) VALUES(2, {', '.join('NULL' if i != ncol - 1 else _q('hit') for i in range(ncol))});",
+            f"INSERT INTO f5w(rowid, {', '.join(cols)}) VALUES(3, {', '.join(_q('other') for i in range(ncol))});",
+            f"SELECT rowid, bm25(f5w), bm25(f5w, {', '.join(str(float((i % 5) + 1)) for i in range(ncol))}), rank FROM f5w WHERE f5w MATCH 'hit' ORDER BY rank, rowid;",
+            "INSERT INTO f5w(f5w) VALUES('integrity-check');",
+        ]
+        cases.append((f"fts5_wide_bm25_{idx:02d}", "\n".join(stmts)))
+
     return cases

@@ -526,4 +526,65 @@ def generate():
         ])
         cases.append((f"jsonb_agg_fuzz_{idx:02d}", "\n".join(stmts)))
 
+    # Wave 2: non-canonical JSONB blobs, array index extremes, GENERATED jsonb cols, nested group aggs (24 cases)
+    for idx in range(10):
+        # Crafted JSONB headers: non-canonical varints, invalid element types, truncated containers
+        blobs = [
+            "1731",           # 1-byte string "1"
+            "c70131",         # 1-byte length payload (non-canonical for len 1)
+            "d7000131",       # 2-byte length payload
+            "e70000000131",   # 4-byte length payload
+            "0c",             # empty object
+            "0b",             # empty array
+            "1c073103",       # object {"1": 1}
+            "1b03",           # array [1]
+            "0d", "0e", "0f", # reserved/invalid element types
+            "3c0761030761",   # truncated object
+        ]
+        bhex = blobs[idx]
+        other = blobs[(idx + 3) % len(blobs)]
+        stmts = [
+            HEADER,
+            f"CREATE TABLE jb_edge(id INT PRIMARY KEY, b BLOB);",
+            f"INSERT INTO jb_edge VALUES(1, X'{bhex}'), (2, X'{other}');",
+            "SELECT id, hex(b), json_valid(b, 1), json_valid(b, 2), json_valid(b, 4), json_valid(b, 8), json_valid(b, 12), json_valid(b, 15), json_error_position(b) FROM jb_edge ORDER BY id;",
+            "SELECT id, json(b) FROM jb_edge WHERE json_valid(b, 4) ORDER BY id;",
+            "SELECT json_type(b), json_array_length(b) FROM jb_edge WHERE json_valid(b, 4) ORDER BY id;",
+            "SELECT json(b) FROM jb_edge WHERE id = 1;",
+        ]
+        cases.append((f"jsonb_wire_edge_{idx:02d}", "\n".join(stmts)))
+
+    for idx in range(14):
+        r = random.Random(18800 + idx)
+        stmts = [
+            HEADER,
+            """CREATE TABLE jgen(
+                 id INT PRIMARY KEY,
+                 grp INT,
+                 raw TEXT,
+                 jb BLOB GENERATED ALWAYS AS (jsonb(raw)) STORED,
+                 k TEXT GENERATED ALWAYS AS (jb ->> '$.k') VIRTUAL,
+                 v INT GENERATED ALWAYS AS (jsonb_extract(jb, '$.v')) STORED
+               );""",
+            "CREATE INDEX idx_jgen_kv ON jgen(k, v DESC);",
+        ]
+        for row_i in range(1, 31):
+            k = f"k_{row_i % 5}"
+            v = r.randint(-50, 50)
+            doc = f'{{"k":"{k}","v":{v},"arr":[{row_i},{row_i*2}],"sub":{{"flag":{r.choice(["true","false","null"])}}}}}'
+            stmts.append(f"INSERT INTO jgen(id, grp, raw) VALUES({row_i}, {row_i % 3}, {_sql_str(doc)});")
+        # Array index edge bounds & nested JSONB group aggregates
+        stmts.extend([
+            "SELECT json(jsonb_set(jb, '$.arr[2147483647]', 9)) FROM jgen WHERE id = 1;",
+            "SELECT json(jsonb_set(jb, '$.arr[#-0]', 9)) FROM jgen WHERE id = 1;",
+            "SELECT json(jsonb_set(jb, '$.arr[100]', 9)) FROM jgen WHERE id = 1;",
+            "SELECT json_group_array(DISTINCT k), hex(jsonb_group_array(DISTINCT k)) FROM jgen;",
+            "SELECT grp, json(jsonb_group_object(k || '_' || id, jsonb_object('v', v, 'sub', jb -> '$.sub') ORDER BY id)) FROM jgen GROUP BY grp ORDER BY grp;",
+            "SELECT id, k, v, json(jsonb_group_array(jb -> '$.v') OVER (PARTITION BY grp ORDER BY v, id ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING EXCLUDE TIES)) FROM jgen ORDER BY id;",
+            "UPDATE jgen SET raw = json_set(raw, '$.v', v + 100) WHERE id % 4 = 0;",
+            "SELECT count(*), sum(v) FROM jgen WHERE k IN ('k_1', 'k_3') AND v > 0;",
+            "PRAGMA integrity_check;",
+        ])
+        cases.append((f"jsonb_generated_agg_{idx:02d}", "\n".join(stmts)))
+
     return cases

@@ -583,4 +583,57 @@ def generate():
         ])
         cases.append((f"modern_sql_dml_fuzz_{idx:02d}", "\n".join(stmts)))
 
+    # Wave 2: Quoted/Unicode/Keyword idents in ALTER TABLE, 4-level chained GENERATED, partial/expr UPSERT targets (20 cases)
+    for idx in range(10):
+        stmts = [
+            HEADER,
+            """CREATE TABLE "select"(
+                 "id" INT PRIMARY KEY,
+                 "my col" INT NOT NULL,
+                 "café" TEXT DEFAULT 'x',
+                 "a""b" INT GENERATED ALWAYS AS ("my col" * 2) VIRTUAL,
+                 "g2" INT GENERATED ALWAYS AS ("a""b" + 1) STORED,
+                 "g3" TEXT GENERATED ALWAYS AS ("café" || ':' || "g2") VIRTUAL,
+                 "g4" INT GENERATED ALWAYS AS (length("g3") + "g2") STORED
+               ) STRICT;""",
+            'CREATE INDEX "idx_expr" ON "select"(("my col" + "g2")) WHERE "g4" > 5;',
+            'CREATE VIEW "v_q" AS SELECT "id", "my col", "café", "a""b", "g2", "g3", "g4" FROM "select" WHERE "g4" >= 0;',
+            """CREATE TRIGGER "tr_q" AFTER UPDATE OF "my col", "café" ON "select" BEGIN
+                 INSERT INTO "audit_q" VALUES(old."id", old."g4", new."g4");
+               END;""",
+            'CREATE TABLE "audit_q"(id INT, og INT, ng INT);',
+            f'INSERT INTO "select"("id", "my col", "café") VALUES(1, {idx + 1}, \'hi\'), (2, {idx + 5}, \'yo\') RETURNING "id", "a""b", "g4";',
+            'ALTER TABLE "select" RENAME COLUMN "my col" TO "new col";',
+            'ALTER TABLE "select" RENAME COLUMN "a""b" TO "ab_ren";',
+            'ALTER TABLE "select" RENAME TO "from";',
+            'UPDATE "from" SET "new col" = "new col" + 10 WHERE "id" = 1 RETURNING "id", "ab_ren", "g4";',
+            'SELECT * FROM "v_q" ORDER BY "id";',
+            'SELECT * FROM "audit_q" ORDER BY rowid;',
+            'SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name, type;',
+            'PRAGMA integrity_check;',
+        ]
+        cases.append((f"alter_quoted_chained_gen_{idx:02d}", "\n".join(stmts)))
+
+    for idx in range(10):
+        # Expression-index & partial-unique-index UPSERT conflict targets + AUTOINCREMENT RETURNING
+        stmts = [
+            HEADER,
+            f"CREATE TABLE up(id INTEGER PRIMARY KEY AUTOINCREMENT, a INT, b INT, tag TEXT, val INT DEFAULT {idx});",
+            "CREATE UNIQUE INDEX idx_up_comp ON up(a, b) WHERE tag IS NOT NULL;",
+            "CREATE UNIQUE INDEX idx_up_expr ON up((a + b)) WHERE a > 0;",
+            "INSERT INTO up(a, b, tag, val) VALUES(1, 2, 't1', 10), (3, 4, NULL, 20), (-2, 5, 't2', 30) RETURNING id, a, b, val;",
+            # Conflict on partial composite index (a, b) WHERE tag IS NOT NULL
+            "INSERT INTO up(a, b, tag, val) VALUES(1, 2, 't1_new', 99) ON CONFLICT(a, b) WHERE tag IS NOT NULL DO UPDATE SET val = up.val + excluded.val RETURNING id, a, b, tag, val;",
+            # Non-conflict when tag IS NULL (partial index doesn't include NULL)
+            "INSERT INTO up(a, b, tag, val) VALUES(3, 4, NULL, 40) ON CONFLICT(a, b) WHERE tag IS NOT NULL DO UPDATE SET val = 999 RETURNING id, a, b, tag, val;",
+            # Conflict on expression index (a + b) WHERE a > 0
+            "INSERT INTO up(a, b, tag, val) VALUES(2, 1, NULL, 55) ON CONFLICT((a + b)) WHERE a > 0 DO UPDATE SET val = up.val + excluded.val RETURNING id, a, b, val;",
+            # REPLACE INTO ... RETURNING
+            "REPLACE INTO up(id, a, b, tag, val) VALUES(2, 10, 20, 'rep', 77) RETURNING id, a, b, tag, val;",
+            "SELECT * FROM up ORDER BY id;",
+            "SELECT * FROM sqlite_sequence ORDER BY name;",
+            "PRAGMA integrity_check;",
+        ]
+        cases.append((f"upsert_partial_expr_autoinc_{idx:02d}", "\n".join(stmts)))
+
     return cases

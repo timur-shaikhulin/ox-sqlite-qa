@@ -399,4 +399,85 @@ def generate():
         ])
         cases.append((f"rtree_stat4_combo_{idx:02d}", "\n".join(stmts)))
 
+    # Wave 2: Deep 5D R-Tree splits (1500 rows), multi-ptrmap auto_vacuum=INCREMENTAL, 20 aux cols, i64 rowids (24 cases)
+    for idx in range(6):
+        mod = "rtree" if idx % 2 == 0 else "rtree_i32"
+        pgsz = [512, 1024, 512, 1024, 512, 4096][idx]
+        aux_cols = [f"+a{k} TEXT" for k in range(12)]
+        stmts = [
+            HEADER,
+            f"PRAGMA page_size={pgsz};",
+            f"CREATE VIRTUAL TABLE r5 USING {mod}(id, d00, d01, d10, d11, d20, d21, d30, d31, d40, d41, {', '.join(aux_cols)});",
+            f"""WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM s WHERE i < {1000 + idx * 100})
+               INSERT INTO r5 SELECT i,
+                 (i*7)%100, (i*7)%100 + 2, (i*11)%100, (i*11)%100 + 3,
+                 (i*13)%100, (i*13)%100 + 1, (i*17)%100, (i*17)%100 + 4,
+                 (i*19)%100, (i*19)%100 + 2,
+                 {', '.join(f"'v_' || (i % {k + 3})" for k in range(12))}
+               FROM s;""",
+            "SELECT rtreecheck('r5');",
+            "SELECT rtreedepth(data), count(*) FROM r5_node GROUP BY rtreedepth(data) ORDER BY 1;",
+            "SELECT count(*), sum(id) FROM r5 WHERE d00 >= 20 AND d01 <= 60 AND d40 >= 10 AND d41 <= 80;",
+            "DELETE FROM r5 WHERE id % 3 = 0;",
+            "UPDATE r5 SET id = id + 100000 WHERE id % 7 = 1;",
+            "SELECT rtreecheck('r5'), count(*) FROM r5;",
+            "PRAGMA integrity_check;",
+        ]
+        cases.append((f"rtree_5d_deep_{idx:02d}", "\n".join(stmts)))
+
+    for idx in range(10):
+        # Multi-ptrmap (page_size=512 -> 102 pages per ptrmap, >350 pages!) & freelist trunk/leaf chains
+        av = "INCREMENTAL" if idx % 2 == 0 else "FULL"
+        stmts = [
+            HEADER,
+            "PRAGMA page_size=512;",
+            f"PRAGMA auto_vacuum={av};",
+            "CREATE TABLE bigp(id INTEGER PRIMARY KEY, k TEXT, b BLOB);",
+            "CREATE INDEX idx_bigp ON bigp(k);",
+            f"""WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM s WHERE i < {280 + idx * 20})
+               INSERT INTO bigp SELECT i, printf('k_%05d', i), zeroblob(450 + (i % 7) * 200) FROM s;""",
+            "SELECT count(*), sum(ncell), sum(payload), sum(unused) FROM dbstat;",
+            "SELECT name, pagetype, count(*) FROM dbstat GROUP BY name, pagetype ORDER BY name, pagetype;",
+            "DELETE FROM bigp WHERE id % 5 != 0;",
+            "PRAGMA freelist_count;",
+        ]
+        if av == "INCREMENTAL":
+            stmts.append(f"PRAGMA incremental_vacuum({5 + idx * 3});")
+            stmts.append("PRAGMA freelist_count;")
+        stmts.extend([
+            """WITH RECURSIVE s(i) AS (SELECT 1000 UNION ALL SELECT i+1 FROM s WHERE i < 1120)
+               INSERT INTO bigp SELECT i, printf('n_%05d', i), zeroblob(600) FROM s;""",
+            "SELECT name, pagetype, count(*), sum(ncell) FROM dbstat GROUP BY name, pagetype ORDER BY name, pagetype;",
+            "VACUUM;",
+            "SELECT name, sum(ncell), sum(payload), count(*) FROM dbstat(main, 1) GROUP BY name ORDER BY name;",
+            "PRAGMA integrity_check;",
+        ])
+        cases.append((f"dbstat_multiptrmap_{idx:02d}", "\n".join(stmts)))
+
+    for idx in range(8):
+        # STAT4 UNIQUE multi-column NULLs + 6-col composite index mixed affinity
+        stmts = [
+            HEADER,
+            f"PRAGMA analysis_limit={0 if idx < 4 else 100};",
+            "CREATE TABLE st6(id INTEGER PRIMARY KEY, c1 ANY, c2 ANY, c3 TEXT, c4 INT, c5 REAL, c6 BLOB);",
+            "CREATE UNIQUE INDEX idx_st6_u ON st6(c1, c2, c3);",
+            f"CREATE INDEX idx_st6_6 ON st6(c1, c2 DESC, c3 COLLATE NOCASE, c4 DESC, c5, c6);",
+            f"""WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM s WHERE i < {300 + idx * 30})
+               INSERT INTO st6 SELECT i,
+                 CASE WHEN i % 4 = 0 THEN NULL WHEN i % 4 = 1 THEN i % 3 ELSE 't' || (i % 5) END,
+                 CASE WHEN i % 5 = 0 THEN NULL ELSE (i % 11) * 0.5 END,
+                 CASE WHEN i % 6 = 0 THEN NULL ELSE 'S' || (i % 9) END,
+                 i % 13,
+                 (i % 17) * 0.25,
+                 zeroblob((i % 4) + 1)
+               FROM s;""",
+            "ANALYZE;",
+            "SELECT tbl, idx, stat FROM sqlite_stat1 ORDER BY tbl, idx;",
+            "SELECT tbl, idx, neq, nlt, ndlt, hex(sample) FROM sqlite_stat4 ORDER BY tbl, idx, nlt, hex(sample);",
+            "SELECT id FROM st6 WHERE c1 IS NULL AND c2 IS NULL ORDER BY id;",
+            "SELECT id FROM st6 WHERE c1 = 't1' AND c3 = 's3' COLLATE NOCASE AND c4 >= 5 ORDER BY id;",
+            "PRAGMA integrity_check;",
+        ]
+        cases.append((f"stat4_6col_unique_nulls_{idx:02d}", "\n".join(stmts)))
+
     return cases
