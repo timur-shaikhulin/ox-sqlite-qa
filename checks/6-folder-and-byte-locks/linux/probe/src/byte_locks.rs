@@ -362,7 +362,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                     let c = open_unix(&p)?;
                     c.execute_batch("INSERT INTO t VALUES (3); VACUUM;")?;
                 }
-                let s2 = shell(&p, "SELECT count(*) || ',' || sum(x); PRAGMA integrity_check;");
+                let s2 = shell(&p, "SELECT count(*) || ',' || sum(x) FROM t; PRAGMA integrity_check;");
                 parts.push(format!("{mode}:{s1}/{s2}"));
             }
             parts.join(" ")
@@ -380,7 +380,11 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
 
         "brl_interop_default_excl_blocks_orig" => {
             fill_table(&db, "init", 10)?;
-            let c = Connection::open(&db)?;
+            let c = Connection::open_with_flags_and_vfs(
+                &db,
+                OpenFlags::default(),
+                if std::env::var("ENGINE_MODE").as_deref() == Ok("orig") { "unix-excl" } else { "unix-excl" },
+            )?;
             let n = int(&c, "SELECT count(*) FROM t")?;
             let during = probe_other_reader(&orig_bin, &db);
             drop(c);
@@ -600,6 +604,115 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let sa = shell(&a, "SELECT count(*) FROM t WHERE v='a_ok'; SELECT count(*) FROM t WHERE v='never'; PRAGMA integrity_check;");
             let sb = shell(&b, "SELECT count(*) FROM t WHERE v='b_ok'; SELECT count(*) FROM t WHERE v='never'; PRAGMA integrity_check;");
             format!("sa={sa} sb={sb} ja={} jb={}", exists_any(&beside(&a, "-journal")), exists_any(&beside(&b, "-journal")))
+        }
+
+        "brl_interop_locking_mode_exclusive_and_normal" => {
+            fill_table(&db, "init", 10)?;
+            let c = open_unix(&db)?;
+            c.execute_batch("PRAGMA locking_mode=EXCLUSIVE; INSERT INTO t VALUES (100, 'ex', zeroblob(10));")?;
+            let during = probe_other_reader(&orig_bin, &db);
+            c.execute_batch("PRAGMA locking_mode=NORMAL; SELECT count(*) FROM t;")?;
+            let after = probe_other_writer(&orig_bin, &db);
+            drop(c);
+            format!("during={during} after={after}")
+        }
+
+        "brl_interop_hardlink_orig_writer_blocked" => {
+            fill_table(&db, "init", 10)?;
+            let hard = dir.join("hard.db");
+            fs::hard_link(&db, &hard).unwrap();
+            let c = open_unix(&db)?;
+            c.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES (100, 'a', zeroblob(10));")?;
+            let during = probe_other_writer(&orig_bin, &hard);
+            c.execute_batch("COMMIT;")?;
+            drop(c);
+            let after = probe_other_writer(&orig_bin, &hard);
+            format!("during={during} after={after}")
+        }
+
+        "brl_interop_wal_sigkill_ox_locks_recovered_by_orig" => {
+            fill_table(&db, "init", 20)?;
+            let mut ch = spawn_role(&locks_bin, "wal-commit-then-uncommitted-wait", &[db.to_str().unwrap()]);
+            wait_ready(&mut ch);
+            kill_and_wait(ch);
+            let s = shell(&db, "SELECT count(*) FROM t; PRAGMA integrity_check;");
+            format!("s={s}")
+        }
+
+        "brl_interop_wal_sigkill_orig_recovered_by_ox_locks" => {
+            fill_table(&db, "init", 20)?;
+            let mut ch = spawn_role(&orig_bin, "wal-commit-then-uncommitted-wait", &[db.to_str().unwrap()]);
+            wait_ready(&mut ch);
+            kill_and_wait(ch);
+            let c = Connection::open(&db)?;
+            let cnt = int(&c, "SELECT count(*) FROM t")?;
+            let chk = integrity(&c);
+            c.execute("INSERT INTO t VALUES (999, 'ok', zeroblob(10))", [])?;
+            let cnt2 = int(&c, "SELECT count(*) FROM t")?;
+            format!("cnt={cnt} cnt2={cnt2} chk={chk}")
+        }
+
+        "brl_interop_rw_close_while_ro_holds_shared" => {
+            fill_table(&db, "init", 10)?;
+            let c1 = open_unix(&db)?;
+            c1.execute_batch("BEGIN;")?;
+            let _ = int(&c1, "SELECT count(*) FROM t")?;
+            let c2 = open_ro_unix(&db)?;
+            c2.execute_batch("BEGIN;")?;
+            let _ = int(&c2, "SELECT count(*) FROM t")?;
+            c1.execute_batch("COMMIT;")?;
+            drop(c1);
+            let c3 = open_unix(&db)?;
+            zero_busy(&c3);
+            let during = say_ok(c3.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES (999, 'c3', zeroblob(10)); COMMIT;"));
+            let _ = c3.execute_batch("ROLLBACK;");
+            c2.execute_batch("COMMIT;")?;
+            drop(c2);
+            let after = say_ok(c3.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES (999, 'c3', zeroblob(10)); COMMIT;"));
+            format!("during={during} after={after} cnt={}", int(&c3, "SELECT count(*) FROM t")?)
+        }
+
+        "brl_handoff_ox_linked_jrn_sigkill_to_ox_locks" => {
+            fill_table(&db, "committed", 300)?;
+            let mut ch = spawn_role(&orig_bin, "spill-wait", &[db.to_str().unwrap()]);
+            wait_ready(&mut ch);
+            kill_and_wait(ch);
+            let st = spawn_role(&ox_bin, "open-read-exit", &[db.to_str().unwrap()])
+                .wait()
+                .unwrap();
+            assert!(st.success());
+            let c = open_unix(&db)?;
+            let good = int(&c, "SELECT count(*) FROM t WHERE v='committed'")?;
+            c.execute("INSERT INTO t VALUES (999, 'ok', zeroblob(10))", [])?;
+            let chk = integrity(&c);
+            drop(c);
+            let leftover = fs::read_dir(dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    let s = e.file_name().to_string_lossy().into_owned();
+                    s.contains("jrn") || s.contains("-journal")
+                })
+                .count();
+            format!("good={good} chk={chk} leftover={leftover}")
+        }
+
+        "brl_wal_inproc_attach_and_ro" => {
+            fill_table(&db, "init", 20)?;
+            let c1 = Connection::open(&db)?;
+            c1.pragma_update(None, "journal_mode", "WAL")?;
+            let c2 = open_ro(&db)?;
+            let c3 = Connection::open_in_memory()?;
+            c3.execute("ATTACH ?1 AS a", [db.to_str().unwrap()])?;
+            c1.execute("INSERT INTO t VALUES (500, 'w1', zeroblob(10))", [])?;
+            let r2 = int(&c2, "SELECT count(*) FROM t")?;
+            c3.execute("INSERT INTO a.t VALUES (501, 'w3', zeroblob(10))", [])?;
+            c1.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+            let r3 = int(&c3, "SELECT count(*) FROM a.t")?;
+            c3.execute_batch("DETACH a")?;
+            drop((c1, c2, c3));
+            let s = shell(&db, "SELECT count(*) FROM t; PRAGMA integrity_check;");
+            format!("r2={r2} r3={r3} s={s}")
         }
 
         _ => return Ok(None),

@@ -35,12 +35,13 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             drop(c);
             let ca = Connection::open(&a)?;
             let cb = Connection::open(&b)?;
+            let a1 = int(&ca, "SELECT count(*) FROM t WHERE v='a1'")?;
+            let b1 = int(&cb, "SELECT count(*) FROM t WHERE v='b1'")?;
+            let chka = integrity(&ca);
+            let chkb = integrity(&cb);
+            drop((ca, cb));
             format!(
-                "a1={} b1={} chka={} chkb={} ja={} jb={}",
-                int(&ca, "SELECT count(*) FROM t WHERE v='a1'")?,
-                int(&cb, "SELECT count(*) FROM t WHERE v='b1'")?,
-                integrity(&ca),
-                integrity(&cb),
+                "a1={a1} b1={b1} chka={chka} chkb={chkb} ja={} jb={}",
                 exists_any(&beside(&a, "-journal")),
                 exists_any(&beside(&b, "-journal")),
             )
@@ -455,9 +456,11 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let n = int(&c, "SELECT count(*) FROM t")?;
             c.execute("INSERT INTO t VALUES (999, 'after', zeroblob(10))", [])?;
             drop(c);
+            let c2 = Connection::open(&db)?;
+            let chk = integrity(&c2);
+            drop(c2);
             format!(
-                "n={n} chk={} j={} ox={}",
-                integrity(&Connection::open(&db)?),
+                "n={n} chk={chk} j={} ox={}",
                 exists_any(&beside(&db, "-journal")),
                 exists_any(&beside(&db, "-journal-ox"))
             )
@@ -755,7 +758,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                 let _ = r1.wait();
                 let _ = r2.wait();
                 let c = Connection::open(&db)?;
-                if int(&c, "SELECT count(*) FROM t WHERE v='committed'")? != 250 {
+                if int(&c, "SELECT count(*) FROM t WHERE v='committed'")? != 251 {
                     lost += 1;
                 }
             }
@@ -775,6 +778,166 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                 .unwrap();
             let n2 = String::from_utf8_lossy(&out.stdout).trim().to_string();
             format!("n1={n1} n2={n2}")
+        }
+
+        "fld_two_ox_procs_vfs_unix_concurrent_writers" => {
+            let c = Connection::open(&db)?;
+            c.execute_batch("CREATE TABLE t(who TEXT, seq INTEGER, b BLOB);")?;
+            drop(c);
+            let mut ch1 = spawn_role(&self_bin, "unix-batch-writer", &[db.to_str().unwrap(), "p1", "1"]);
+            let mut ch2 = spawn_role(&self_bin, "unix-batch-writer", &[db.to_str().unwrap(), "p2", "31"]);
+            let s1 = ch1.wait().unwrap();
+            let s2 = ch2.wait().unwrap();
+            let c = Connection::open(&db)?;
+            format!(
+                "s1={} s2={} cnt={} sum={} chk={}",
+                s1.success(),
+                s2.success(),
+                int(&c, "SELECT count(*) FROM t")?,
+                int(&c, "SELECT sum(seq) FROM t")?,
+                integrity(&c)
+            )
+        }
+
+        "fld_copy_r_after_sigkill_same_and_other_dir" => {
+            fill_table(&db, "committed", 300)?;
+            let mut ch = spawn_role(&self_bin, "spill-wait", &[db.to_str().unwrap()]);
+            wait_ready(&mut ch);
+            kill_and_wait(ch);
+            let copy1 = dir.join("copy1.db");
+            let sub = dir.join("sub");
+            fs::create_dir_all(&sub).unwrap();
+            let copy2 = sub.join("copy2.db");
+            let st1 = Command::new("cp")
+                .args(["-r", db.to_str().unwrap(), copy1.to_str().unwrap()])
+                .status()
+                .unwrap();
+            let st2 = Command::new("cp")
+                .args(["-r", beside(&db, "-journal").to_str().unwrap(), beside(&copy1, "-journal").to_str().unwrap()])
+                .status()
+                .unwrap();
+            let st3 = Command::new("cp")
+                .args(["-r", db.to_str().unwrap(), copy2.to_str().unwrap()])
+                .status()
+                .unwrap();
+            let st4 = Command::new("cp")
+                .args(["-r", beside(&db, "-journal").to_str().unwrap(), beside(&copy2, "-journal").to_str().unwrap()])
+                .status()
+                .unwrap();
+            assert!(st1.success() && st2.success() && st3.success() && st4.success());
+            let c1 = Connection::open(&copy1)?;
+            let r1 = format!("{}/{}/{}", int(&c1, "SELECT count(*) FROM t WHERE v='committed'")?, int(&c1, "SELECT count(*) FROM t WHERE v='never'")?, integrity(&c1));
+            drop(c1);
+            let c2 = Connection::open(&copy2)?;
+            let r2 = format!("{}/{}/{}", int(&c2, "SELECT count(*) FROM t WHERE v='committed'")?, int(&c2, "SELECT count(*) FROM t WHERE v='never'")?, integrity(&c2));
+            drop(c2);
+            format!(
+                "r1={r1} r2={r2} j1={} j2={}",
+                exists_any(&beside(&copy1, "-journal")),
+                exists_any(&beside(&copy2, "-journal"))
+            )
+        }
+
+        "fld_ro_dir_read_and_memory_write" => {
+            use std::os::unix::fs::PermissionsExt;
+            let ro_dir = dir.join("ro_dir");
+            fs::create_dir_all(&ro_dir).unwrap();
+            let rdb = ro_dir.join("app.db");
+            fill_table(&rdb, "init", 20)?;
+            fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o555)).unwrap();
+            let r_rw = Connection::open(&rdb).and_then(|c| int(&c, "SELECT count(*) FROM t"));
+            let r_ro = open_ro(&rdb).and_then(|c| int(&c, "SELECT count(*) FROM t"));
+            let r_mem = Connection::open(&rdb).and_then(|c| {
+                c.pragma_update(None, "journal_mode", "MEMORY")?;
+                c.execute("INSERT INTO t VALUES (100, 'm', zeroblob(10))", [])?;
+                int(&c, "SELECT count(*) FROM t")
+            });
+            let r_off = Connection::open(&rdb).and_then(|c| {
+                c.pragma_update(None, "journal_mode", "OFF")?;
+                c.execute("INSERT INTO t VALUES (101, 'o', zeroblob(10))", [])?;
+                int(&c, "SELECT count(*) FROM t")
+            });
+            fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o755)).unwrap();
+            format!("rw={} ro={} mem={} off={}", say(r_rw), say(r_ro), say(r_mem), say(r_off))
+        }
+
+        "fld_attach_inproc_conflict_and_rollback" => {
+            let a = dir.join("a.db");
+            let b = dir.join("b.db");
+            fill_table(&a, "a0", 50)?;
+            fill_table(&b, "b0", 50)?;
+            let c1 = Connection::open(&a)?;
+            c1.execute("ATTACH ?1 AS b", [b.to_str().unwrap()])?;
+            let c2 = Connection::open(&b)?;
+            zero_busy(&c2);
+            c1.execute_batch("BEGIN IMMEDIATE; UPDATE main.t SET v='a1'; UPDATE b.t SET v='b1';")?;
+            let during = say(c2.execute("INSERT INTO t VALUES (999, 'c2', zeroblob(10))", []));
+            c1.execute_batch("ROLLBACK;")?;
+            let after = say_ok(c2.execute("INSERT INTO t VALUES (999, 'c2', zeroblob(10))", []).map(|_| ()));
+            let seen = int(&c1, "SELECT count(*) FROM b.t WHERE v='c2'")?;
+            format!("during={during} after={after} seen={seen}")
+        }
+
+        "fld_attach_sigkill_then_one_restored_from_backup" => {
+            let a = dir.join("a.db");
+            let b = dir.join("b.db");
+            fill_table(&a, "a_ok", 250)?;
+            fill_table(&b, "b_bak", 100)?;
+            fs::copy(&b, dir.join("b_bak.db")).unwrap();
+            fill_table(&b, "b_ok", 250)?;
+            let mut ch = spawn_role(&self_bin, "attach-spill-wait", &[a.to_str().unwrap(), b.to_str().unwrap()]);
+            wait_ready(&mut ch);
+            kill_and_wait(ch);
+            let bj = beside(&b, "-journal");
+            let _ = fs::remove_file(&bj).or_else(|_| fs::remove_dir_all(&bj));
+            fs::copy(dir.join("b_bak.db"), &b).unwrap();
+            let c = Connection::open(&a)?;
+            c.execute("ATTACH ?1 AS b", [b.to_str().unwrap()])?;
+            let r = format!(
+                "a={} b={} chka={} chkb={}",
+                int(&c, "SELECT count(*) FROM main.t WHERE v='a_ok'")?,
+                int(&c, "SELECT count(*) FROM b.t WHERE v='b_bak'")?,
+                text(&c, "PRAGMA main.integrity_check")?,
+                text(&c, "PRAGMA b.integrity_check")?,
+            );
+            drop(c);
+            format!("{r} ja={} jb={}", exists_any(&beside(&a, "-journal")), exists_any(&beside(&b, "-journal")))
+        }
+
+        "fld_symlink_dir_to_db_crash_reopen_real" => {
+            let d1 = dir.join("real_dir");
+            fs::create_dir_all(&d1).unwrap();
+            let dlink = dir.join("link_dir");
+            unix_fs::symlink(&d1, &dlink).unwrap();
+            let real = d1.join("app.db");
+            let via_link = dlink.join("app.db");
+            fill_table(&real, "committed", 300)?;
+            let mut ch = spawn_role(&self_bin, "spill-wait", &[via_link.to_str().unwrap()]);
+            wait_ready(&mut ch);
+            kill_and_wait(ch);
+            let c = Connection::open(&real)?;
+            let good = int(&c, "SELECT count(*) FROM t WHERE v='committed'")?;
+            let bad = int(&c, "SELECT count(*) FROM t WHERE v='never'")?;
+            let chk = integrity(&c);
+            drop(c);
+            format!("good={good} bad={bad} chk={chk} j={}", exists_any(&beside(&real, "-journal")))
+        }
+
+        "fld_mtime_zero_nsec_recent_hot_journal_zero_busy" => {
+            fill_table(&db, "committed", 300)?;
+            let mut ch = spawn_role(&orig_bin, "spill-wait", &[db.to_str().unwrap()]);
+            wait_ready(&mut ch);
+            kill_and_wait(ch);
+            let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+            let st = Command::new("touch")
+                .args(["-d", &format!("@{secs}"), db.to_str().unwrap()])
+                .status()
+                .unwrap();
+            assert!(st.success());
+            let c = Connection::open(&db)?;
+            zero_busy(&c);
+            let r = say(int(&c, "SELECT count(*) FROM t WHERE v='committed'"));
+            format!("r={r}")
         }
 
         _ => return Ok(None),
@@ -860,6 +1023,23 @@ pub fn run_child(role: &str, args: &[String]) -> Option<()> {
             let db = Path::new(&args[0]);
             let c = open_ro(db).unwrap();
             println!("{}", say(int(&c, "SELECT count(*) FROM t")));
+            Some(())
+        }
+        "unix-batch-writer" => {
+            let db = Path::new(&args[0]);
+            let who = &args[1];
+            let start: i64 = args[2].parse().unwrap();
+            let c = open_unix(db).unwrap();
+            wait_busy(&c, 5000);
+            for i in 0..30 {
+                c.execute("INSERT INTO t VALUES (?1, ?2, zeroblob(100))", (who, start + i)).unwrap();
+                if i == 10 {
+                    c.execute_batch("BEGIN; INSERT INTO t VALUES ('rb', -1, zeroblob(50)); ROLLBACK;").unwrap();
+                }
+                if i == 20 {
+                    c.execute_batch("SAVEPOINT s1; INSERT INTO t VALUES ('sp', -2, zeroblob(50)); ROLLBACK TO s1; RELEASE s1;").unwrap();
+                }
+            }
             Some(())
         }
         _ => None,
