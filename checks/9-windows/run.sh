@@ -46,7 +46,7 @@ get_c() {
   curl -fsSL --retry 3 -o sys.crate "https://static.crates.io/crates/libsqlite3-sys/$sys.crate" &&
     echo "$sys_sha *sys.crate" | sha256sum -c - && tar xzf sys.crate &&
     curl -fsSL --retry 3 -o sqlite.zip "https://sqlite.org/$SQLITE_YEAR/sqlite-amalgamation-$SQLITE_VERNUM.zip" &&
-    unzip -q -o -j sqlite.zip '*/sqlite3.c' '*/sqlite3.h' '*/sqlite3ext.h' -d "$sys/sqlite3"
+    /c/Windows/System32/tar.exe -xf sqlite.zip --strip-components=1 -C "$sys/sqlite3" '*/sqlite3.c' '*/sqlite3.h' '*/sqlite3ext.h'
 }
 
 build() { # NAME, with the lines for Cargo.toml on stdin
