@@ -1,6 +1,7 @@
 use crate::util::*;
 use rusqlite::blob::ZeroBlob;
 use rusqlite::config::DbConfig;
+use rusqlite::hooks::Wal;
 use rusqlite::limits::Limit;
 use rusqlite::serialize::Data;
 use rusqlite::wal::CheckpointMode;
@@ -108,7 +109,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB);")?;
             let l = log();
             let lcb = l.clone();
-            c.wal_hook(Some(move |w, pages: i32| {
+            c.wal_hook(Some(move |w: &mut Wal, pages: i32| {
                 let name = w.name().to_string_lossy().into_owned();
                 let ck = if pages >= 3 {
                     w.checkpoint_v2(CheckpointMode::PASSIVE).map(|(a, b)| format!("({},{})", a > 0, b >= 0))
