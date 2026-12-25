@@ -1,6 +1,7 @@
 name: QA
 
-# Every check of ox-sqlite runs here, on Linux x64, and nowhere else.
+# Every check of ox-sqlite runs here and nowhere else: on Linux x64, and what only Windows can
+# show on Windows x64 (checks with a file RUNNER).
 on:
   pull_request:
     branches: [main]
@@ -53,7 +54,7 @@ jobs:
         run: |
           list=$(ci/pick_checks.sh shards)
           { echo "expected<<END_OF_LIST"; echo "$list"; echo "END_OF_LIST"; } >>"$GITHUB_OUTPUT"
-          echo "matrix=$(jq -Rnc '[inputs | select(. != "") | split("\t") | {check: .[0], shard: .[1]}]' <<<"$list")" >>"$GITHUB_OUTPUT"
+          echo "matrix=$(jq -Rnc '[inputs | select(. != "") | split("\t") | {check: .[0], shard: .[1], runner: .[2]}]' <<<"$list")" >>"$GITHUB_OUTPUT"
       - uses: ./.github/actions/build-shells
         with:
           ox-repo: ${{ vars.OX_SQLITE_REPO }}
@@ -96,21 +97,28 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.shards) }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 350
     env:
       OX_SQLITE_REPO: ${{ vars.OX_SQLITE_REPO }}
       OX_SQLITE_TOKEN: ${{ secrets.OX_SQLITE_TOKEN }}
       OX_SQLITE_REF: ${{ needs.plan.outputs.ox_commit }}
     steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: ./.github/actions/build-shells
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: ci/fetch_ox_src.sh
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/build-shells
         with:
           ox-repo: ${{ vars.OX_SQLITE_REPO }}
           ox-token: ${{ secrets.OX_SQLITE_TOKEN }}
       - run: ci/run_shard.sh
+        shell: bash
         env:
           CHECK: ${{ matrix.check }}
           SHARD: ${{ matrix.shard }}

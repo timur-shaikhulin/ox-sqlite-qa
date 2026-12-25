@@ -1,6 +1,6 @@
 ---
 name: ox-sqlite-qa
-description: Quality assurance of the translated ox-sqlite crate against the original SQLite. Use to run the QA plan, hunt for behavior differences, measure how strong the test oracles are, fuzz differentially, and file each confirmed bug as a GitHub issue. Every check runs only in CI on Linux x64, as a pull request.
+description: Quality assurance of the translated ox-sqlite crate against the original SQLite. Use to run the QA plan, hunt for behavior differences, measure how strong the test oracles are, fuzz differentially, and file each confirmed bug as a GitHub issue. Every check runs only in CI (Linux x64, Windows x64 where only Windows can show it), as a pull request.
 ---
 
 # QA of ox-sqlite
@@ -13,7 +13,7 @@ A bug is found by three things working together: a machine oracle (comparison wi
 
 ## Where things run
 
-**Every check runs in CI (GitHub Actions, Linux x64) and nowhere else.** You do not build or run either engine on your machine, and a result that did not come from a CI run does not exist. Locally you only use `git` and `gh`: write scenarios and check scripts, push, read CI results, and decide what to try next.
+**Every check runs in CI (GitHub Actions: Linux x64, and Windows x64 for what only Windows can show) and nowhere else.** You do not build or run either engine on your machine, and a result that did not come from a CI run does not exist. Locally you only use `git` and `gh`: write scenarios and check scripts, push, read CI results, and decide what to try next.
 
 CI (`.github/workflows/qa.yml`) does this for every push to a pull request:
 
