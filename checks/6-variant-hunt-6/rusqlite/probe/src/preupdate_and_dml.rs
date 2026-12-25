@@ -50,7 +50,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, a, b, c, d);")?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, dbn: &str, tbl: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, dbn: &str, tbl: &str, case: &PreUpdateCase| {
                 let s = match case {
                     PreUpdateCase::Insert(n) => {
                         let cnt = n.get_column_count();
@@ -92,7 +92,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, s TEXT);")?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase| {
                 if let PreUpdateCase::Insert(n) = case {
                     push(&lcb, format!("{act:?}:{}", fmt_vref(n.get_new_column_value(1))));
                 } else if let PreUpdateCase::Update { old_value_accessor: o, new_value_accessor: n } = case {
@@ -113,7 +113,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             )?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase| {
                 if let PreUpdateCase::Update { old_value_accessor: o, new_value_accessor: n } = case {
                     let old_vals: Vec<_> = (0..o.get_column_count()).map(|i| fmt_vref(o.get_old_column_value(i))).collect();
                     let new_vals: Vec<_> = (0..n.get_column_count()).map(|i| fmt_vref(n.get_new_column_value(i))).collect();
@@ -132,7 +132,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(k TEXT PRIMARY KEY, v INT) WITHOUT ROWID;")?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase| {
                 let msg = match case {
                     PreUpdateCase::Insert(n) => format!("{act:?}:rid={}:{},{}", n.get_new_row_id(), fmt_vref(n.get_new_column_value(0)), fmt_vref(n.get_new_column_value(1))),
                     PreUpdateCase::Update { old_value_accessor: o, new_value_accessor: n } => format!(
@@ -159,7 +159,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             )?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase| {
                 let msg = match case {
                     PreUpdateCase::Insert(n) => {
                         let vs: Vec<_> = (0..n.get_column_count()).map(|i| fmt_vref(n.get_new_column_value(i))).collect();
@@ -192,7 +192,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             )?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, tbl: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, tbl: &str, case: &PreUpdateCase| {
                 let d = match case {
                     PreUpdateCase::Insert(n) => format!("d={},v={}", n.get_query_depth(), fmt_vref(n.get_new_column_value(0))),
                     PreUpdateCase::Update { old_value_accessor: o, new_value_accessor: n } => {
@@ -211,7 +211,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB); INSERT INTO t VALUES(1, x'001122334455');")?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, tbl: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, tbl: &str, case: &PreUpdateCase| {
                 let msg = match case {
                     PreUpdateCase::Update { old_value_accessor: o, new_value_accessor: n } => format!(
                         "{act:?}:{tbl}:orid={},nrid={}:o={},n={}",
@@ -226,12 +226,12 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             }))?;
             {
                 let mut blob = db.blob_open(rusqlite::MAIN_DB, "t", "b", 1, false)?;
-                blob.seek(SeekFrom::Start(2))?;
-                blob.write_all(&[0xaa, 0xbb])?;
+                blob.seek(SeekFrom::Start(2)).unwrap();
+                blob.write_all(&[0xaa, 0xbb]).unwrap();
             }
             let mut blob2 = db.blob_open(rusqlite::MAIN_DB, "t", "b", 1, true)?;
             let mut buf = [0u8; 6];
-            blob2.read_exact(&mut buf)?;
+            blob2.read_exact(&mut buf).unwrap();
             format!("{} final={}", take(&l), hex(&buf))
         }
         "preupdate_hold_multiple_valuerefs_simultaneously" => {
@@ -239,7 +239,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(a TEXT, b BLOB, c INT); INSERT INTO t VALUES('one', x'cafe', 9);")?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |_: Action, _: &str, _: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |_: Action, _: &str, _: &str, case: &PreUpdateCase| {
                 if let PreUpdateCase::Update { old_value_accessor: o, new_value_accessor: n } = case {
                     let o0 = o.get_old_column_value(0).unwrap();
                     let o1 = o.get_old_column_value(1).unwrap();
@@ -257,7 +257,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1, 'init');")?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, case: &PreUpdateCase| {
                 let s = match case {
                     PreUpdateCase::Insert(n) => format!("I({},{})", n.get_new_row_id(), fmt_vref(n.get_new_column_value(1))),
                     PreUpdateCase::Delete(o) => format!("D({},{})", o.get_old_row_id(), fmt_vref(o.get_old_column_value(1))),
@@ -277,7 +277,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES(1),(2),(3);")?;
             let l = log();
             let lcb = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, tbl: &str, case: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, tbl: &str, case: &PreUpdateCase| {
                 let rid = match case {
                     PreUpdateCase::Delete(o) => o.get_old_row_id(),
                     _ => -99,
@@ -293,14 +293,14 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             db.execute_batch("CREATE TABLE t(x INT);")?;
             let l = log();
             let l1 = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, _: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, _: &PreUpdateCase| {
                 push(&l1, format!("1:{act:?}"));
             }))?;
             db.execute("INSERT INTO t VALUES(1)", [])?;
-            db.preupdate_hook(None::<fn(Action, &str, &str, &PreUpdateCase<'_>)>)?;
+            db.preupdate_hook(None::<fn(Action, &str, &str, &PreUpdateCase)>)?;
             db.execute("INSERT INTO t VALUES(2)", [])?;
             let l2 = l.clone();
-            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, _: &PreUpdateCase<'_>| {
+            db.preupdate_hook(Some(move |act: Action, _: &str, _: &str, _: &PreUpdateCase| {
                 push(&l2, format!("2:{act:?}"));
             }))?;
             db.execute("INSERT INTO t VALUES(3)", [])?;
@@ -431,7 +431,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let mut rows = st.raw_query();
             let first = rows.next()?.map(|r| r.get::<_, String>(0)).transpose()?;
             drop(rows);
-            st.reset();
+            st.clear_bindings();
             let again: Vec<String> = st.query_map([2], |r| r.get(0))?.collect::<Result<_>>()?;
             format!("first={first:?} again={again:?}")
         }
@@ -473,11 +473,11 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.busy_handler(Some(|_| false))?;
             c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB); INSERT INTO t VALUES(1, zeroblob(16)), (2, zeroblob(16));")?;
             let mut blob = c.blob_open(rusqlite::MAIN_DB, "t", "b", 1, false)?;
-            blob.write_all(b"abcd")?;
+            blob.write_all(b"abcd").unwrap();
             c.execute("CREATE TABLE u(x)", [])?; // advances writes_begun
-            blob.write_all(b"efgh")?;
+            blob.write_all(b"efgh").unwrap();
             blob.reopen(2)?;
-            blob.write_all(b"ijkl")?;
+            blob.write_all(b"ijkl").unwrap();
             drop(blob);
             let h1: String = c.query_row("SELECT hex(b) FROM t WHERE id=1", [], |r| r.get(0))?;
             let h2: String = c.query_row("SELECT hex(b) FROM t WHERE id=2", [], |r| r.get(0))?;

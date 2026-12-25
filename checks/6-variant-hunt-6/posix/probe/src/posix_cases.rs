@@ -1,5 +1,5 @@
 use crate::util::*;
-use rusqlite::{Connection, OpenFlags, Result};
+use rusqlite::{Connection, Result};
 use std::fs::{self, File};
 use std::os::unix::fs as unix_fs;
 use std::os::unix::fs::PermissionsExt;

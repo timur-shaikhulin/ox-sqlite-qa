@@ -202,25 +202,30 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             }
             let d1 = digest(&dst)?;
             let mut dst2 = Connection::open_in_memory()?;
-            let r_temp = match Backup::new_with_names(&src, "temp", &mut dst2, "main") {
-                Ok(b) => {
-                    let s = sr_str(&b.step(-1));
-                    drop(b);
-                    let tv = int(&dst2, "SELECT sum(x) FROM main.tt").ok();
-                    format!("{s}:{tv:?}")
+            let r_temp = {
+                match Backup::new_with_names(&src, "temp", &mut dst2, "main") {
+                    Ok(b) => Ok(sr_str(&b.step(-1))),
+                    Err(e) => Err(full(&e)),
                 }
-                Err(e) => full(&e),
+            };
+            let r_temp = match r_temp {
+                Ok(s) => format!("{s}:{:?}", int(&dst2, "SELECT sum(x) FROM main.tt").ok()),
+                Err(e) => e,
             };
             let mut dst3 = Connection::open_in_memory()?;
-            let r_to_temp = match Backup::new_with_names(&src, "a\"b", &mut dst3, "temp") {
-                Ok(b) => {
-                    let s = sr_str(&b.step(400));
-                    let s2 = sr_str(&b.step(-1));
-                    drop(b);
-                    let tv = int(&dst3, "SELECT count(*) FROM temp.t").ok();
-                    format!("{s},{s2}:{tv:?}")
+            let r_to_temp = {
+                match Backup::new_with_names(&src, "a\"b", &mut dst3, "temp") {
+                    Ok(b) => {
+                        let s = sr_str(&b.step(400));
+                        let s2 = sr_str(&b.step(-1));
+                        Ok(format!("{s},{s2}"))
+                    }
+                    Err(e) => Err(full(&e)),
                 }
-                Err(e) => full(&e),
+            };
+            let r_to_temp = match r_to_temp {
+                Ok(s) => format!("{s}:{:?}", int(&dst3, "SELECT count(*) FROM temp.t").ok()),
+                Err(e) => e,
             };
             format!("d1={d1} temp={r_temp} to_temp={r_to_temp}")
         }
@@ -729,7 +734,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
         }
         "backup_from_with_busy_handler_refused" => {
             let fp = dir.join("from.db");
-            let from = Connection::open(&fp)?;
+            let mut from = Connection::open(&fp)?;
             fill_big(&from, 100, 1000)?;
             let other = Connection::open(&fp)?;
             other.execute_batch("BEGIN EXCLUSIVE")?;

@@ -1,7 +1,6 @@
 mod posix_cases;
 mod util;
 
-use rusqlite::Result;
 use std::env;
 use std::path::Path;
 
@@ -15,8 +14,8 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("child") {
         let role = &args[2];
-        let rest = &args[3..];
-        if posix_cases::run_child(role, rest).is_some() {
+        let rest: Vec<&str> = args[3..].iter().map(String::as_str).collect();
+        if posix_cases::run_child(role, &rest).is_some() {
             return;
         }
         eprintln!("unknown child role {role}");
