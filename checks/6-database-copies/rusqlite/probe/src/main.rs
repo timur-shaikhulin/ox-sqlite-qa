@@ -229,10 +229,14 @@ fn answer(case: &str, dir: &str, seed: Option<u64>) -> Result<String> {
         ["empty", "to", kind] => {
             // a source without pages, but with a page size
             let source = Connection::open_in_memory()?;
-            source.execute_batch("PRAGMA page_size=1024")?;
+            let same = kind == "same";
+            source.execute_batch(if same { "PRAGMA page_size=8192" } else { "PRAGMA page_size=1024" })?;
             let mut copy = if kind == "wal" { Connection::open(&to)? } else { Connection::open_in_memory()? };
             if kind == "wal" {
                 copy.query_row("PRAGMA journal_mode=wal", [], |_| Ok(()))?;
+            }
+            if same {
+                copy.execute_batch("PRAGMA page_size=8192")?;
             }
             copy.execute_batch("CREATE TABLE t0(a, b); INSERT INTO t0 VALUES(1, 'one')")?;
             let r = Backup::new(&source, &mut copy)?.step(-1).map_err(|e| e.to_string());

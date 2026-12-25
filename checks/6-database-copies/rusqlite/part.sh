@@ -86,7 +86,7 @@ one() { # CASE: its line of the table, in a file of its own
   printf '%s\t%s\t%s\t%s\n' "$v" "$1" "$o" "$x" >"$work/out/$1"
 }
 
-cases="control_version random_backup empty_to_memory empty_to_wal copy_backup_64 copy_restore_64 copy_into_64
+cases="control_version random_backup empty_to_memory empty_to_wal empty_to_same copy_backup_64 copy_restore_64 copy_into_64
   copy_backup_2100 copy_restore_2100 copy_into_2100"
 memory="memory_backup_500 memory_restore_500 memory_into_500"
 times="time_file_to_file time_file_to_memory time_memory_to_file time_memory_to_memory
