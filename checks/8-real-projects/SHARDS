@@ -70,3 +70,10 @@ tokio-rusqlite
 tokscale
 trane
 zellij
+agent-of-empires-locks
+ai-memory-locks
+imessage-exporter-locks
+kache-locks
+laravel-locks
+reedline-locks
+tgrep-locks

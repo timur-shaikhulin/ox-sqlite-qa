@@ -35,6 +35,8 @@ DIR=.                    # the workspace to test, inside the repository
 ARGS=()                  # which packages, features and tests (cargo nextest run)
 FILTER=""                # a nextest filter expression
 ORIG_RUSQLITE=0.43.0     # rusqlite's version on the original's side
+BASE=""                  # the project this one is a variant of, whose patches it needs too
+OX_FEATURES=""           # features of ox-rusqlite that rusqlite does not have (byte_range_locks)
 THREADS=""               # tests at a time (default: one for each core)
 TIMEOUT=60               # a test is slow after so many seconds and stopped after three times that
 ROUNDS=2
@@ -95,7 +97,7 @@ for try in 1 2 3; do
 done
 as git -C src checkout -q FETCH_HEAD
 [ "$SUBMODULES" = 0 ] || as git -C src submodule update -q --init --recursive --depth 1
-for p in "$here/projects/$SHARD".*.patch; do
+for p in ${BASE:+"$here/projects/$BASE".*.patch} "$here/projects/$SHARD".*.patch; do
   [ -f "$p" ] || continue
   echo "== patch $(basename "$p") (both sides)"; sed '/^diff /,$d' "$p"
   as git -C src apply - <"$p"
@@ -111,7 +113,7 @@ engine_setup() { # ENGINE: a copy of the project whose rusqlite is the stand-in
   # (the settings are in a folder above the project: cargo gives no --config to nextest)
   as mkdir "$1" && as cp -r src "$1/project" && cd "$work/$1/project/$DIR" \
     && { [ -f Cargo.lock ] || as cargo generate-lockfile; } \
-    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml"
+    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" $OX_FEATURES
 }
 cargo_in() { # ENGINE SECONDS COMMAND...: cargo with the stand-in in place
   local e=$1 limit=$2; shift 2
