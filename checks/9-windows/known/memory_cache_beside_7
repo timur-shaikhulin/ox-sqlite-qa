@@ -1,0 +1,3 @@
+cache_size: ok
+read 130 MB, first: error 7 (out of memory)
+read 130 MB, again: 130000|130000000

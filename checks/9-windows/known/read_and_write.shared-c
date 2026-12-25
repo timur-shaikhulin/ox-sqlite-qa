@@ -1,0 +1,8 @@
+a makes it: wal, ok, ok
+a reader begins: error 261 (database is locked)
+a reader begins: error 261 (database is locked)
+500 transactions: ok
+a reader: error 261 (database is locked)
+a reader: error 261 (database is locked)
+after it: 500|125250, ok
+files after closing: a.db

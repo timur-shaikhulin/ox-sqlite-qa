@@ -1,0 +1,14 @@
+rename a.db while it is open: ok
+  a commit after it: error 1802 (disk I/O error)
+rename b.db while it is open: ok
+  a commit after it: error 1802 (disk I/O error)
+delete a.db while it is open: ok
+  a commit after it: error 1802 (disk I/O error)
+delete b.db while it is open: ok
+  a commit after it: error 1802 (disk I/O error)
+replace a.db while it is open: ok
+  a commit after it: error 1032 (attempt to write a readonly database)
+replace b.db while it is open: ok
+  a commit after it: error 1032 (attempt to write a readonly database)
+a second connection: 0
+after closing: rename: ok, delete: ok
