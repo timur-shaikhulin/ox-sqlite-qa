@@ -1,0 +1,9 @@
+[package]
+name = "vtab-ox"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# (part.sh appends ox-sqlite)
+[dependencies]
