@@ -15,6 +15,18 @@ extern "C" {
     ) -> c_int;
 }
 
+mod c_extra {
+    use super::*;
+    extern "C" {
+        pub fn sqlite3_status64(
+            op: c_int,
+            pCurrent: *mut sqlite3_int64,
+            pHighwater: *mut sqlite3_int64,
+            resetFlag: c_int,
+        ) -> c_int;
+    }
+}
+
 pub const CASES: &[&str] = &[
     "control_math_basic",
     "math_trig_basic",
@@ -49,6 +61,11 @@ pub const CASES: &[&str] = &[
     "mem_alarm_register_and_clear",
     "mem_pragma_soft_and_hard_heap_limit",
     "mem_db_status64_all_ops",
+    "mem_global_status64",
+    "mem_memory_alarm_triggers",
+    "math_printf_float_rounding_and_nan",
+    "math_strtod_exotic_formats",
+    "mem_randomness_zero_and_lengths",
 ];
 
 unsafe fn run_sql(sql: &str) -> String {
@@ -425,6 +442,79 @@ unsafe fn run_inner(case: &str, dir: &Path) -> Option<String> {
                 stu > 0,
                 ch >= 0,
                 ch_after == 0
+            )
+        }
+
+        "mem_global_status64" => {
+            let db = open_mem();
+            exec_ok(db, "CREATE TABLE t(a INT); WITH RECURSIVE c(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM c WHERE x<200) INSERT INTO t SELECT x FROM c;");
+            let mut results = Vec::new();
+            for (name, op) in [
+                ("mem", SQLITE_STATUS_MEMORY_USED),
+                ("msz", SQLITE_STATUS_MALLOC_SIZE),
+                ("mcnt", SQLITE_STATUS_MALLOC_COUNT),
+                ("pc", SQLITE_STATUS_PAGECACHE_USED),
+                ("ps", SQLITE_STATUS_PARSER_STACK),
+            ] {
+                let (mut cur, mut hw) = (0i64, 0i64);
+                let rc = c_extra::sqlite3_status64(op, &mut cur, &mut hw, 1);
+                let (mut cur2, mut hw2) = (0i64, 0i64);
+                let rc2 = c_extra::sqlite3_status64(op, &mut cur2, &mut hw2, 0);
+                let _ = cur2;
+                results.push(format!("{name}:{rc}:{rc2}:{}:{}", cur >= 0 && hw >= cur, hw2 <= hw));
+            }
+            assert_eq!(sqlite3_close(db), SQLITE_OK);
+            results.join(",")
+        }
+
+        "mem_memory_alarm_triggers" => {
+            use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+            static FIRED: AtomicBool = AtomicBool::new(false);
+            static MAX_N: AtomicI64 = AtomicI64::new(0);
+            FIRED.store(false, Ordering::SeqCst);
+            MAX_N.store(0, Ordering::SeqCst);
+            unsafe extern "C" fn cb(_p: *mut c_void, used: sqlite3_int64, n: c_int) {
+                FIRED.store(true, Ordering::SeqCst);
+                let total = used + n as i64;
+                if total > MAX_N.load(Ordering::SeqCst) {
+                    MAX_N.store(total, Ordering::SeqCst);
+                }
+            }
+            assert_eq!(sqlite3_memory_alarm(Some(cb), null_mut(), 1024), SQLITE_OK);
+            let p = sqlite3_malloc64(65536);
+            assert!(!p.is_null());
+            sqlite3_free(p);
+            assert_eq!(sqlite3_memory_alarm(None, null_mut(), 0), SQLITE_OK);
+            format!("fired={},ge1k={}", FIRED.load(Ordering::SeqCst), MAX_N.load(Ordering::SeqCst) >= 1024)
+        }
+
+        "math_printf_float_rounding_and_nan" => run_sql(
+            "WITH v(x) AS (VALUES (0.5),(1.5),(2.5),(-0.5),(-1.5),(-2.5),(-0.0),(1e309),(-1e309),(9e999/9e999),(4.9406564584124654e-324))
+             SELECT group_concat(format('%.0f|%.1f|%g|%e|%.2f', x, x, x, x, x), ';') FROM v;",
+        ),
+
+        "math_strtod_exotic_formats" => run_sql(
+            "WITH v(s) AS (VALUES
+               ('1e-0'),('1e+0'),('0000123.4500'),('1e-324'),
+               ('2.2250738585072014e-308'),('1.7976931348623157e+308'),
+               ('  -0.0e+0  '),('.0e1'),('0.'),('+Inf'),('-Inf'),('inf'))
+             SELECT group_concat(s || ':' || typeof(CAST(s AS REAL)) || ':' || CAST(s AS REAL) || ':' || format('%g', s), ';') FROM v;",
+        ),
+
+        "mem_randomness_zero_and_lengths" => {
+            let mut b1 = [0u8; 1];
+            let mut b17 = [0u8; 17];
+            let mut b256 = [0u8; 256];
+            sqlite3_randomness(0, b1.as_mut_ptr().cast());
+            sqlite3_randomness(1, b1.as_mut_ptr().cast());
+            sqlite3_randomness(17, b17.as_mut_ptr().cast());
+            sqlite3_randomness(256, b256.as_mut_ptr().cast());
+            format!(
+                "l1={},l17={},l256={},nz={}",
+                b1.len(),
+                b17.len(),
+                b256.len(),
+                b256.iter().any(|&x| x != 0)
             )
         }
 

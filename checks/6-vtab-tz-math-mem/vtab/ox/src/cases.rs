@@ -53,6 +53,12 @@ pub const CASES: &[&str] = &[
     "vtab_shadow_name_defensive",
     "vtab_integrity_v4_ok_and_corrupt",
     "vtab_config_innocuous_directonly_misuse",
+    "vtab_config_uses_all_schemas",
+    "vtab_xdestroy_error_keeps_table",
+    "vtab_savepoint_and_release_errors",
+    "bestindex_idxstr_static_and_argv_order",
+    "vtab_hidden_columns_and_declare",
+    "vtab_xintegrity_error_rc",
     "vtab_joins_cte_subquery_and_reentrant",
 ];
 
@@ -86,7 +92,10 @@ struct MemOpts {
     constraint_support: bool,
     fail_begin: bool,
     fail_sync: bool,
+    fail_sync_flag: Option<Arc<std::sync::atomic::AtomicBool>>,
+    fail_destroy: bool,
     fail_savepoint: Option<i32>,
+    fail_release: Option<i32>,
     fail_rollback_to: Option<i32>,
     fail_rename: bool,
     innocuous: bool,
@@ -194,6 +203,11 @@ fn mem_module(
             let log = log.clone();
             move |l: &mut Library, vt: Option<Handle<sqlite3_vtab>>| {
                 log.lock().unwrap().push("destroy".into());
+                if opts.fail_destroy {
+                    let msg = alloc_cstr(l, "destroy refused");
+                    l.view_mut(vt.unwrap()).set_zErrMsg(Some(msg));
+                    return SQLITE_ERROR;
+                }
                 l.free_record(vt.unwrap());
                 OK
             }
@@ -351,9 +365,14 @@ fn mem_module(
         })),
         xSync: Some(Arc::new({
             let log = log.clone();
+            let flag = opts.fail_sync_flag.clone();
             move |l: &mut Library, vt: Option<Handle<sqlite3_vtab>>| {
                 log.lock().unwrap().push("xSync".into());
-                if opts.fail_sync {
+                let should_fail = opts.fail_sync
+                    || flag
+                        .as_ref()
+                        .is_some_and(|f| f.load(std::sync::atomic::Ordering::Relaxed));
+                if should_fail {
                     let msg = alloc_cstr(l, "sync failed");
                     l.view_mut(vt.unwrap()).set_zErrMsg(Some(msg));
                     return SQLITE_ERROR;
@@ -417,6 +436,9 @@ fn mem_module(
             let store = store.clone();
             move |_l: &mut Library, _vt: Option<Handle<sqlite3_vtab>>, sp: i32| {
                 log.lock().unwrap().push(format!("xRelease:{sp}"));
+                if opts.fail_release == Some(sp) {
+                    return SQLITE_ERROR;
+                }
                 let mut st = store.lock().unwrap();
                 st.savepoints.retain(|&k, _| k < sp);
                 OK
@@ -673,7 +695,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let db = open_mem(&mut l);
             let seen = Arc::new(Mutex::new(Vec::new()));
             let s1 = seen.clone();
-            let mut m = series_module(Arc::default(), None);
+            let mut m = series_module(seen.clone(), None);
             m.xCreate = Some(Arc::new(move |l: &mut Library, db: Option<Handle<sqlite3>>, args: &[Option<&CStr>], vt: &mut Option<Handle<sqlite3_vtab>>, err: &mut Option<CString>| {
                 let strs: Vec<String> = args.iter().map(|a| a.map(|c| c.to_string_lossy().into_owned()).unwrap_or_else(|| "NONE".into())).collect();
                 s1.lock().unwrap().push(strs.join("|"));
@@ -745,7 +767,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 st.rows.insert(2, RowData { a: 20, b: "beta".into() });
                 st.rows.insert(3, RowData { a: 10, b: "gamma".into() });
             }
-            let mut m = mem_module(Arc::default(), store, MemOpts::default(), None);
+            let mut m = mem_module(seen.clone(), store, MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new({
                 let seen = seen.clone();
                 move |l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
@@ -794,7 +816,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let seen = Arc::new(Mutex::new(Vec::new()));
             let store = Arc::new(Mutex::new(MemStore::default()));
             store.lock().unwrap().rows.insert(1, RowData { a: 7, b: "ok".into() });
-            let mut m = mem_module(Arc::default(), store, MemOpts::default(), None);
+            let mut m = mem_module(seen.clone(), store, MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new(|l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
                 let info = info.unwrap();
                 let s = alloc_cstr(l, "plan_42_tag");
@@ -831,7 +853,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 st.rows.insert(2, RowData { a: 10, b: "a".into() });
                 st.rows.insert(3, RowData { a: 20, b: "b".into() });
             }
-            let mut m = mem_module(Arc::default(), store, MemOpts::default(), None);
+            let mut m = mem_module(ob_seen.clone(), store, MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new({
                 let ob_seen = ob_seen.clone();
                 move |l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
@@ -948,7 +970,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                     st.rows.insert(k, RowData { a: k, b: format!("v{k}") });
                 }
             }
-            let mut m = mem_module(Arc::default(), store.clone(), MemOpts::default(), None);
+            let mut m = mem_module(log.clone(), store.clone(), MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new({
                 let log = log.clone();
                 move |l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
@@ -1094,7 +1116,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let db = open_mem(&mut l);
             let errs = Arc::new(Mutex::new(Vec::new()));
             let store = Arc::new(Mutex::new(MemStore::default()));
-            let mut m = mem_module(Arc::default(), store, MemOpts { omit_eq_a: true, ..Default::default() }, None);
+            let mut m = mem_module(errs.clone(), store, MemOpts { omit_eq_a: true, ..Default::default() }, None);
             let base_xf = m.xFilter.take().unwrap();
             m.xFilter = Some(Arc::new({
                 let errs = errs.clone();
@@ -1197,7 +1219,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             for (k, a, b) in [(1, 1, "x"), (2, 1, "y"), (3, 2, "z")] {
                 store.lock().unwrap().rows.insert(k, RowData { a, b: b.into() });
             }
-            let mut m = mem_module(Arc::default(), store, MemOpts::default(), None);
+            let mut m = mem_module(seen.clone(), store, MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new({
                 let seen = seen.clone();
                 move |l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
@@ -1232,7 +1254,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             ).unwrap();
             let colls = Arc::new(Mutex::new(Vec::new()));
             let store = Arc::new(Mutex::new(MemStore::default()));
-            let mut m = mem_module(Arc::default(), store, MemOpts::default(), None);
+            let mut m = mem_module(colls.clone(), store, MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new({
                 let colls = colls.clone();
                 move |l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
@@ -1309,7 +1331,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             for k in 1..=5 {
                 store.lock().unwrap().rows.insert(k, RowData { a: k, b: format!("item_{k}") });
             }
-            let mut m = mem_module(Arc::default(), store, MemOpts::default(), None);
+            let mut m = mem_module(ops.clone(), store, MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new({
                 let ops = ops.clone();
                 move |l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
@@ -1552,7 +1574,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let db = open_mem(&mut l);
             let modes = Arc::new(Mutex::new(Vec::new()));
             let store = Arc::new(Mutex::new(MemStore::default()));
-            let mut m = mem_module(Arc::default(), store.clone(), MemOpts { constraint_support: cs, ..Default::default() }, None);
+            let mut m = mem_module(modes.clone(), store.clone(), MemOpts { constraint_support: cs, ..Default::default() }, None);
             m.xUpdate = Some(Arc::new({
                 let modes = modes.clone();
                 let store = store.clone();
@@ -1725,8 +1747,9 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let db = open_mem(&mut l);
             let log = Arc::new(Mutex::new(Vec::new()));
             let store = Arc::new(Mutex::new(MemStore::default()));
+            let sync_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let opts = if err_mode {
-                MemOpts { fail_sync: true, ..Default::default() }
+                MemOpts { fail_sync_flag: Some(sync_flag.clone()), ..Default::default() }
             } else {
                 MemOpts::default()
             };
@@ -1741,7 +1764,10 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 l.sqlite3_close(db).unwrap();
                 format!("r={r} | log={}", log.lock().unwrap().join(","))
             } else {
+                sync_flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 let e_sync = exec_res(&mut l, db, "BEGIN; INSERT INTO t(a, b) VALUES (1, 'fail_sync'); COMMIT;");
+                let _ = exec_res(&mut l, db, "ROLLBACK");
+                sync_flag.store(false, std::sync::atomic::Ordering::Relaxed);
                 let r1 = fmt_rows(query_strs(&mut l, db, "SELECT count(*) FROM t"));
                 let log2 = Arc::new(Mutex::new(Vec::new()));
                 let m2 = mem_module(log2.clone(), Arc::new(Mutex::new(MemStore::default())), MemOpts { fail_begin: true, ..Default::default() }, None);
@@ -1876,6 +1902,234 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let r_inn_untrusted = exec_res(&mut l, db, "SELECT * FROM vinn");
             l.sqlite3_close(db).unwrap();
             format!("mis={misuse:?} dir={r_dir_default:?} def_u={r_def_untrusted:?} inn_u={r_inn_untrusted:?}")
+        }
+
+        "vtab_config_uses_all_schemas" => {
+            let mut l = Library::new();
+            let db = open_mem(&mut l);
+            let rc_mis = match l.sqlite3_vtab_config(db, VtabConfig::SQLITE_VTAB_USES_ALL_SCHEMAS, &mut []) {
+                Ok(()) => OK,
+                Err(e) => e.code,
+            };
+            let m = mem_module(Arc::default(), Arc::new(Mutex::new(MemStore::default())), MemOpts { uses_all_schemas: true, ..Default::default() }, None);
+            l.sqlite3_create_module_v2(db, c"ma", m).unwrap();
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE ta USING ma");
+            exec_ok(&mut l, db, "INSERT INTO ta(a, b) VALUES (1, 'one')");
+            exec_ok(&mut l, db, "ATTACH ':memory:' AS aux; CREATE TABLE aux.u(k INT); INSERT INTO aux.u VALUES (1);");
+            let r = fmt_rows(query_strs(&mut l, db, "SELECT ta.a, ta.b FROM ta JOIN aux.u ON ta.a = u.k"));
+            l.sqlite3_close(db).unwrap();
+            format!("mis={rc_mis} r={r}")
+        }
+
+        "vtab_xdestroy_error_keeps_table" => {
+            let mut l = Library::new();
+            let db = open_mem(&mut l);
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let store = Arc::new(Mutex::new(MemStore::default()));
+            store.lock().unwrap().rows.insert(1, RowData { a: 42, b: "kept".into() });
+            let m = mem_module(log.clone(), store, MemOpts { fail_destroy: true, ..Default::default() }, None);
+            l.sqlite3_create_module_v2(db, c"m", m).unwrap();
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING m");
+            let e_drop = exec_res(&mut l, db, "DROP TABLE t");
+            let r = fmt_rows(query_strs(&mut l, db, "SELECT a, b FROM t"));
+            l.sqlite3_close(db).unwrap();
+            format!("drop={e_drop:?} r={r} log={}", log.lock().unwrap().join(","))
+        }
+
+        "vtab_savepoint_and_release_errors" => {
+            let mut l = Library::new();
+            let db = open_mem(&mut l);
+            let l1 = Arc::new(Mutex::new(Vec::new()));
+            let l2 = Arc::new(Mutex::new(Vec::new()));
+            let m1 = mem_module(l1.clone(), Arc::new(Mutex::new(MemStore::default())), MemOpts { fail_savepoint: Some(0), ..Default::default() }, None);
+            let m2 = mem_module(l2.clone(), Arc::new(Mutex::new(MemStore::default())), MemOpts { fail_release: Some(0), ..Default::default() }, None);
+            l.sqlite3_create_module_v2(db, c"m1", m1).unwrap();
+            l.sqlite3_create_module_v2(db, c"m2", m2).unwrap();
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t1 USING m1");
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t2 USING m2");
+            exec_ok(&mut l, db, "BEGIN");
+            exec_ok(&mut l, db, "INSERT INTO t1(a, b) VALUES (1, 'ok')");
+            let e_sp = exec_res(&mut l, db, "SAVEPOINT s0");
+            let _ = exec_res(&mut l, db, "ROLLBACK");
+            exec_ok(&mut l, db, "BEGIN");
+            exec_ok(&mut l, db, "INSERT INTO t2(a, b) VALUES (2, 'ok2')");
+            exec_ok(&mut l, db, "SAVEPOINT r0");
+            exec_ok(&mut l, db, "INSERT INTO t2(a, b) VALUES (3, 'in_sp')");
+            let e_rel = exec_res(&mut l, db, "RELEASE r0");
+            let _ = exec_res(&mut l, db, "ROLLBACK");
+            l.sqlite3_close(db).unwrap();
+            format!("sp={e_sp:?} rel={e_rel:?} l1={} l2={}", l1.lock().unwrap().join(","), l2.lock().unwrap().join(","))
+        }
+
+        "bestindex_idxstr_static_and_argv_order" => {
+            let mut l = Library::new();
+            let db = open_mem(&mut l);
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let store = Arc::new(Mutex::new(MemStore::default()));
+            store.lock().unwrap().rows.insert(1, RowData { a: 10, b: "ten".into() });
+            store.lock().unwrap().rows.insert(2, RowData { a: 20, b: "twenty".into() });
+            let mut m = mem_module(Arc::default(), store.clone(), MemOpts::default(), None);
+            m.xBestIndex = Some(Arc::new(|l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
+                let info = info.unwrap();
+                let (n, cons, usage) = {
+                    let v = l.view(info);
+                    (v.nConstraint(), v.aConstraint(), v.aConstraintUsage())
+                };
+                for i in 0..n {
+                    let c: Handle<sqlite3_index_constraint> = l.element(cons.unwrap(), i as usize);
+                    let cv = l.view(c);
+                    let u: Handle<sqlite3_index_constraint_usage> = l.element(usage.unwrap(), i as usize);
+                    if cv.usable() != 0 && cv.op() == SQLITE_INDEX_CONSTRAINT_EQ as u8 {
+                        if cv.iColumn() == 0 {
+                            l.view_mut(u).set_argvIndex(2);
+                            l.view_mut(u).set_omit(1);
+                        } else if cv.iColumn() == 1 {
+                            l.view_mut(u).set_argvIndex(1);
+                            l.view_mut(u).set_omit(1);
+                        }
+                    }
+                }
+                let s = alloc_cstr(l, "static_77");
+                let mut vm = l.view_mut(info);
+                vm.set_idxNum(77);
+                vm.set_idxStr(Some(s));
+                vm.set_needToFreeIdxStr(0);
+                OK
+            }));
+            let cursors_r: Arc<Mutex<HashMap<Handle<sqlite3_vtab_cursor>, (Vec<(i64, RowData)>, usize)>>> = Default::default();
+            m.xOpen = Some(Arc::new({
+                let c = cursors_r.clone();
+                move |l: &mut Library, _vt, cur: &mut Option<Handle<sqlite3_vtab_cursor>>| {
+                    *cur = l.alloc_record::<sqlite3_vtab_cursor>();
+                    c.lock().unwrap().insert(cur.unwrap(), (Vec::new(), 0));
+                    OK
+                }
+            }));
+            m.xClose = Some(Arc::new({
+                let c = cursors_r.clone();
+                move |l: &mut Library, cur: Option<Handle<sqlite3_vtab_cursor>>| {
+                    c.lock().unwrap().remove(&cur.unwrap());
+                    l.free_record(cur.unwrap());
+                    OK
+                }
+            }));
+            m.xFilter = Some(Arc::new({
+                let c = cursors_r.clone();
+                let st = store.clone();
+                let log = log.clone();
+                move |l: &mut Library, cur: Option<Handle<sqlite3_vtab_cursor>>, idx, s: Option<&CStr>, argv| {
+                    let sn = s.map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+                    let a0 = argv.first().and_then(|v| l.sqlite3_value_text(*v)).map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| "-".into());
+                    let a1 = argv.get(1).map(|v| l.sqlite3_value_int64(*v)).unwrap_or(-1);
+                    log.lock().unwrap().push(format!("{idx}:{sn}:{a0}:{a1}"));
+                    let rows: Vec<(i64, RowData)> = st.lock().unwrap().rows.iter().filter(|(_, r)| r.a == a1 && r.b == a0).map(|(&k, r)| (k, r.clone())).collect();
+                    *c.lock().unwrap().get_mut(&cur.unwrap()).unwrap() = (rows, 0);
+                    OK
+                }
+            }));
+            m.xNext = Some(Arc::new({ let c = cursors_r.clone(); move |_l, cur: Option<Handle<sqlite3_vtab_cursor>>| { c.lock().unwrap().get_mut(&cur.unwrap()).unwrap().1 += 1; OK } }));
+            m.xEof = Some(Arc::new({ let c = cursors_r.clone(); move |_l, cur: Option<Handle<sqlite3_vtab_cursor>>| { let g = c.lock().unwrap(); let (r, i) = &g[&cur.unwrap()]; (*i >= r.len()) as i32 } }));
+            m.xColumn = Some(Arc::new({
+                let c = cursors_r.clone();
+                move |l: &mut Library, cur: Option<Handle<sqlite3_vtab_cursor>>, ctx: Option<Handle<sqlite3_context>>, col| {
+                    let row = { let g = c.lock().unwrap(); let (r, i) = &g[&cur.unwrap()]; r[*i].1.clone() };
+                    if col == 0 { l.sqlite3_result_int64(ctx.unwrap(), row.a); } else { l.sqlite3_result_text(ctx.unwrap(), Some(row.b.as_bytes())); }
+                    OK
+                }
+            }));
+            l.sqlite3_create_module_v2(db, c"m", m).unwrap();
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING m");
+            let (st, _) = l.sqlite3_prepare_v2(db, Some(b"SELECT a, b FROM t WHERE a = ?1 AND b = ?2")).unwrap();
+            let st = st.unwrap();
+            l.sqlite3_bind_int64(st, 1, 10).unwrap();
+            l.sqlite3_bind_text(st, 2, Some(b"ten")).unwrap();
+            let mut rows1 = Vec::new();
+            while l.sqlite3_step(st).unwrap() == Step::Row {
+                rows1.push(format!("{}|{}", l.sqlite3_column_int64(st, 0), l.sqlite3_column_text(st, 1).unwrap().to_string_lossy()));
+            }
+            l.sqlite3_reset(st).unwrap();
+            l.sqlite3_bind_int64(st, 1, 20).unwrap();
+            l.sqlite3_bind_text(st, 2, Some(b"twenty")).unwrap();
+            let mut rows2 = Vec::new();
+            while l.sqlite3_step(st).unwrap() == Step::Row {
+                rows2.push(format!("{}|{}", l.sqlite3_column_int64(st, 0), l.sqlite3_column_text(st, 1).unwrap().to_string_lossy()));
+            }
+            l.sqlite3_finalize(st).unwrap();
+            l.sqlite3_close(db).unwrap();
+            format!("r1={} r2={} log={}", rows1.join(";"), rows2.join(";"), log.lock().unwrap().join(","))
+        }
+
+        "vtab_hidden_columns_and_declare" => {
+            let mut l = Library::new();
+            let db = open_mem(&mut l);
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let store = Arc::new(Mutex::new(MemStore::default()));
+            let cursors_h: Arc<Mutex<HashMap<Handle<sqlite3_vtab_cursor>, (Vec<(i64, RowData)>, usize)>>> = Default::default();
+            let mut m = mem_module(Arc::default(), store.clone(), MemOpts::default(), None);
+            m.xCreate = Some(Arc::new(|l: &mut Library, db: Option<Handle<sqlite3>>, _a, vt: &mut Option<Handle<sqlite3_vtab>>, _e| {
+                l.sqlite3_declare_vtab(db.unwrap(), c"CREATE TABLE x(a INT, h INT HIDDEN, b TEXT)").unwrap();
+                *vt = l.alloc_record::<sqlite3_vtab>();
+                OK
+            }));
+            m.xConnect = m.xCreate.clone();
+            m.xOpen = Some(Arc::new({ let c = cursors_h.clone(); move |l: &mut Library, _vt, cur: &mut Option<Handle<sqlite3_vtab_cursor>>| { *cur = l.alloc_record::<sqlite3_vtab_cursor>(); c.lock().unwrap().insert(cur.unwrap(), (Vec::new(), 0)); OK } }));
+            m.xClose = Some(Arc::new({ let c = cursors_h.clone(); move |l: &mut Library, cur: Option<Handle<sqlite3_vtab_cursor>>| { c.lock().unwrap().remove(&cur.unwrap()); l.free_record(cur.unwrap()); OK } }));
+            m.xFilter = Some(Arc::new({ let c = cursors_h.clone(); let st = store.clone(); move |_l, cur: Option<Handle<sqlite3_vtab_cursor>>, _i, _s, _a| { let rows: Vec<(i64, RowData)> = st.lock().unwrap().rows.iter().map(|(&k, r)| (k, r.clone())).collect(); *c.lock().unwrap().get_mut(&cur.unwrap()).unwrap() = (rows, 0); OK } }));
+            m.xNext = Some(Arc::new({ let c = cursors_h.clone(); move |_l, cur: Option<Handle<sqlite3_vtab_cursor>>| { c.lock().unwrap().get_mut(&cur.unwrap()).unwrap().1 += 1; OK } }));
+            m.xEof = Some(Arc::new({ let c = cursors_h.clone(); move |_l, cur: Option<Handle<sqlite3_vtab_cursor>>| { let g = c.lock().unwrap(); let (r, i) = &g[&cur.unwrap()]; (*i >= r.len()) as i32 } }));
+            m.xColumn = Some(Arc::new({
+                let c = cursors_h.clone();
+                move |l: &mut Library, cur: Option<Handle<sqlite3_vtab_cursor>>, ctx: Option<Handle<sqlite3_context>>, col| {
+                    let row = { let g = c.lock().unwrap(); let (r, i) = &g[&cur.unwrap()]; r[*i].1.clone() };
+                    match col {
+                        0 => l.sqlite3_result_int64(ctx.unwrap(), row.a),
+                        1 => l.sqlite3_result_int64(ctx.unwrap(), row.a * 10),
+                        _ => l.sqlite3_result_text(ctx.unwrap(), Some(row.b.as_bytes())),
+                    }
+                    OK
+                }
+            }));
+            m.xUpdate = Some(Arc::new({
+                let st = store.clone();
+                let log = log.clone();
+                move |l: &mut Library, _vt, argv: &[Handle<sqlite3_value>], p_rowid: &mut i64| {
+                    if argv.len() == 1 { return OK; }
+                    let a = l.sqlite3_value_int64(argv[2]);
+                    let h = if l.sqlite3_value_type(argv[3]) == Datatype::SQLITE_NULL { -1 } else { l.sqlite3_value_int64(argv[3]) };
+                    let b = l.sqlite3_value_text(argv[4]).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    log.lock().unwrap().push(format!("ins:{a}:{h}:{b}"));
+                    let mut stg = st.lock().unwrap();
+                    stg.next_id += 1;
+                    let id = stg.next_id;
+                    stg.rows.insert(id, RowData { a, b });
+                    *p_rowid = id;
+                    OK
+                }
+            }));
+            l.sqlite3_create_module_v2(db, c"mh", m).unwrap();
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE th USING mh");
+            exec_ok(&mut l, db, "INSERT INTO th VALUES (1, 'v1')");
+            exec_ok(&mut l, db, "INSERT INTO th(a, h, b) VALUES (2, 99, 'v2')");
+            let star = fmt_rows(query_strs(&mut l, db, "SELECT * FROM th ORDER BY a"));
+            let all = fmt_rows(query_strs(&mut l, db, "SELECT a, h, b FROM th ORDER BY a"));
+            l.sqlite3_close(db).unwrap();
+            format!("star={star} | all={all} | log={}", log.lock().unwrap().join(","))
+        }
+
+        "vtab_xintegrity_error_rc" => {
+            let mut l = Library::new();
+            let db = open_mem(&mut l);
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let m1 = mem_module(log.clone(), Arc::new(Mutex::new(MemStore::default())), MemOpts { integrity_rc: SQLITE_CORRUPT, integrity_err: Some("bad magic"), ..Default::default() }, None);
+            let m2 = mem_module(log.clone(), Arc::new(Mutex::new(MemStore::default())), MemOpts { integrity_rc: SQLITE_CORRUPT, integrity_err: None, ..Default::default() }, None);
+            l.sqlite3_create_module_v2(db, c"m1", m1).unwrap();
+            l.sqlite3_create_module_v2(db, c"m2", m2).unwrap();
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t1 USING m1");
+            let r1 = fmt_rows(query_strs(&mut l, db, "PRAGMA integrity_check"));
+            exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t2 USING m2");
+            let r2 = fmt_rows(query_strs(&mut l, db, "PRAGMA integrity_check"));
+            l.sqlite3_close(db).unwrap();
+            format!("r1={r1} | r2={r2} | log={}", log.lock().unwrap().join(","))
         }
 
         "vtab_joins_cte_subquery_and_reentrant" => {

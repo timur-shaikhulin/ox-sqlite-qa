@@ -55,6 +55,12 @@ pub const CASES: &[&str] = &[
     "vtab_shadow_name_defensive",
     "vtab_integrity_v4_ok_and_corrupt",
     "vtab_config_innocuous_directonly_misuse",
+    "vtab_config_uses_all_schemas",
+    "vtab_xdestroy_error_keeps_table",
+    "vtab_savepoint_and_release_errors",
+    "bestindex_idxstr_static_and_argv_order",
+    "vtab_hidden_columns_and_declare",
+    "vtab_xintegrity_error_rc",
     "vtab_joins_cte_subquery_and_reentrant",
 ];
 
@@ -78,6 +84,10 @@ struct MemOpts {
     constraint_support: bool,
     fail_begin: bool,
     fail_sync: bool,
+    fail_sync_flag: Option<Arc<std::sync::atomic::AtomicBool>>,
+    fail_destroy: bool,
+    fail_savepoint: Option<i32>,
+    fail_release: Option<i32>,
     fail_rollback_to: Option<i32>,
     fail_rename: bool,
     innocuous: bool,
@@ -182,8 +192,13 @@ unsafe extern "C" fn mem_disconnect(vt: *mut sqlite3_vtab) -> c_int {
 }
 
 unsafe extern "C" fn mem_destroy(vt: *mut sqlite3_vtab) -> c_int {
-    let mv = &*vt.cast::<MyVTab>();
-    (*mv.env).log.lock().unwrap().push("destroy".into());
+    let mv = &mut *vt.cast::<MyVTab>();
+    let env = &*mv.env;
+    env.log.lock().unwrap().push("destroy".into());
+    if env.opts.fail_destroy {
+        mv.base.zErrMsg = alloc_cstr("destroy refused");
+        return SQLITE_ERROR;
+    }
     free_vtab(vt)
 }
 
@@ -565,7 +580,13 @@ unsafe extern "C" fn mem_sync(vt: *mut sqlite3_vtab) -> c_int {
     let mv = &mut *vt.cast::<MyVTab>();
     let env = &*mv.env;
     env.log.lock().unwrap().push("xSync".into());
-    if env.opts.fail_sync {
+    let should_fail = env.opts.fail_sync
+        || env
+            .opts
+            .fail_sync_flag
+            .as_ref()
+            .is_some_and(|f| f.load(std::sync::atomic::Ordering::Relaxed));
+    if should_fail {
         mv.base.zErrMsg = alloc_cstr("sync failed");
         return SQLITE_ERROR;
     }
@@ -610,6 +631,9 @@ unsafe extern "C" fn mem_savepoint(vt: *mut sqlite3_vtab, sp: c_int) -> c_int {
     let mv = &*vt.cast::<MyVTab>();
     let env = &*mv.env;
     env.log.lock().unwrap().push(format!("xSavepoint:{sp}"));
+    if env.opts.fail_savepoint == Some(sp) {
+        return SQLITE_ERROR;
+    }
     let mut st = env.store.lock().unwrap();
     let cur = st.rows.clone();
     st.savepoints.insert(sp, cur);
@@ -620,6 +644,9 @@ unsafe extern "C" fn mem_release(vt: *mut sqlite3_vtab, sp: c_int) -> c_int {
     let mv = &*vt.cast::<MyVTab>();
     let env = &*mv.env;
     env.log.lock().unwrap().push(format!("xRelease:{sp}"));
+    if env.opts.fail_release == Some(sp) {
+        return SQLITE_ERROR;
+    }
     let mut st = env.store.lock().unwrap();
     st.savepoints.retain(|&k, _| k < sp);
     OK
@@ -1160,6 +1187,7 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             exec_ok(db, "SELECT c0, c5, c62 FROM t");
             exec_ok(db, "SELECT c63 FROM t");
             exec_ok(db, "SELECT c69 FROM t");
+            exec_ok(db, "SELECT count(*) FROM t");
             assert_eq!(sqlite3_close(db), OK);
             let x = log.lock().unwrap().join(",");
             x
@@ -1687,7 +1715,15 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             let err_mode = case == "vtab_tx_sync_and_begin_errors";
             let db = open_mem();
             let log = Arc::new(Mutex::new(Vec::new()));
-            let opts = if err_mode { MemOpts { fail_sync: true, ..Default::default() } } else { MemOpts::default() };
+            let sync_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let opts = if err_mode {
+                MemOpts {
+                    fail_sync_flag: Some(sync_flag.clone()),
+                    ..Default::default()
+                }
+            } else {
+                MemOpts::default()
+            };
             let env = make_env(db, log.clone(), Default::default(), opts, None);
             assert_eq!(sqlite3_create_module_v2(db, c"m".as_ptr(), &MEM_MOD, env, Some(drop_mod_env)), OK);
             exec_ok(db, "CREATE VIRTUAL TABLE t USING m");
@@ -1699,7 +1735,10 @@ unsafe fn run_inner(case: &str) -> Option<String> {
                 assert_eq!(sqlite3_close(db), OK);
                 format!("r={r} | log={}", log.lock().unwrap().join(","))
             } else {
+                sync_flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 let e_sync = exec_res(db, "BEGIN; INSERT INTO t(a, b) VALUES (1, 'fail_sync'); COMMIT;");
+                let _ = exec_res(db, "ROLLBACK");
+                sync_flag.store(false, std::sync::atomic::Ordering::Relaxed);
                 let r1 = fmt_rows(query_strs(db, "SELECT count(*) FROM t"));
                 let log2 = Arc::new(Mutex::new(Vec::new()));
                 let env2 = make_env(db, log2.clone(), Default::default(), MemOpts { fail_begin: true, ..Default::default() }, None);
@@ -1828,6 +1867,189 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             let r_inn_untrusted = exec_res(db, "SELECT * FROM vinn");
             assert_eq!(sqlite3_close(db), OK);
             format!("mis={misuse:?} dir={r_dir_default:?} def_u={r_def_untrusted:?} inn_u={r_inn_untrusted:?}")
+        }
+
+        "vtab_config_uses_all_schemas" => {
+            let db = open_mem();
+            let rc_mis = sqlite3_vtab_config(db, SQLITE_VTAB_USES_ALL_SCHEMAS);
+            let env = make_env(db, Default::default(), Default::default(), MemOpts { uses_all_schemas: true, ..Default::default() }, None);
+            assert_eq!(sqlite3_create_module_v2(db, c"ma".as_ptr(), &MEM_MOD, env, Some(drop_mod_env)), OK);
+            exec_ok(db, "CREATE VIRTUAL TABLE ta USING ma");
+            exec_ok(db, "INSERT INTO ta(a, b) VALUES (1, 'one')");
+            exec_ok(db, "ATTACH ':memory:' AS aux; CREATE TABLE aux.u(k INT); INSERT INTO aux.u VALUES (1);");
+            let r = fmt_rows(query_strs(db, "SELECT ta.a, ta.b FROM ta JOIN aux.u ON ta.a = u.k"));
+            assert_eq!(sqlite3_close(db), OK);
+            format!("mis={rc_mis} r={r}")
+        }
+
+        "vtab_xdestroy_error_keeps_table" => {
+            let db = open_mem();
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let store = Arc::new(Mutex::new(MemStore::default()));
+            store.lock().unwrap().rows.insert(1, RowData { a: 42, b: "kept".into() });
+            let env = make_env(db, log.clone(), store, MemOpts { fail_destroy: true, ..Default::default() }, None);
+            assert_eq!(sqlite3_create_module_v2(db, c"m".as_ptr(), &MEM_MOD, env, Some(drop_mod_env)), OK);
+            exec_ok(db, "CREATE VIRTUAL TABLE t USING m");
+            let e_drop = exec_res(db, "DROP TABLE t");
+            let r = fmt_rows(query_strs(db, "SELECT a, b FROM t"));
+            assert_eq!(sqlite3_close(db), OK);
+            format!("drop={e_drop:?} r={r} log={}", log.lock().unwrap().join(","))
+        }
+
+        "vtab_savepoint_and_release_errors" => {
+            let db = open_mem();
+            let l1 = Arc::new(Mutex::new(Vec::new()));
+            let l2 = Arc::new(Mutex::new(Vec::new()));
+            let e1 = make_env(db, l1.clone(), Default::default(), MemOpts { fail_savepoint: Some(0), ..Default::default() }, None);
+            let e2 = make_env(db, l2.clone(), Default::default(), MemOpts { fail_release: Some(0), ..Default::default() }, None);
+            assert_eq!(sqlite3_create_module_v2(db, c"m1".as_ptr(), &MEM_MOD, e1, Some(drop_mod_env)), OK);
+            assert_eq!(sqlite3_create_module_v2(db, c"m2".as_ptr(), &MEM_MOD, e2, Some(drop_mod_env)), OK);
+            exec_ok(db, "CREATE VIRTUAL TABLE t1 USING m1");
+            exec_ok(db, "CREATE VIRTUAL TABLE t2 USING m2");
+            exec_ok(db, "BEGIN");
+            exec_ok(db, "INSERT INTO t1(a, b) VALUES (1, 'ok')");
+            let e_sp = exec_res(db, "SAVEPOINT s0");
+            let _ = exec_res(db, "ROLLBACK");
+            exec_ok(db, "BEGIN");
+            exec_ok(db, "INSERT INTO t2(a, b) VALUES (2, 'ok2')");
+            exec_ok(db, "SAVEPOINT r0");
+            exec_ok(db, "INSERT INTO t2(a, b) VALUES (3, 'in_sp')");
+            let e_rel = exec_res(db, "RELEASE r0");
+            let _ = exec_res(db, "ROLLBACK");
+            assert_eq!(sqlite3_close(db), OK);
+            format!("sp={e_sp:?} rel={e_rel:?} l1={} l2={}", l1.lock().unwrap().join(","), l2.lock().unwrap().join(","))
+        }
+
+        "bestindex_idxstr_static_and_argv_order" => {
+            unsafe extern "C" fn bi_rev(vt: *mut sqlite3_vtab, info: *mut sqlite3_index_info) -> c_int {
+                let _ = vt;
+                let ir = &mut *info;
+                for i in 0..ir.nConstraint as usize {
+                    let c = &*ir.aConstraint.add(i);
+                    let u = &mut *ir.aConstraintUsage.add(i);
+                    if c.usable != 0 && c.op == SQLITE_INDEX_CONSTRAINT_EQ as u8 {
+                        if c.iColumn == 0 {
+                            u.argvIndex = 2;
+                            u.omit = 1;
+                        } else if c.iColumn == 1 {
+                            u.argvIndex = 1;
+                            u.omit = 1;
+                        }
+                    }
+                }
+                ir.idxNum = 77;
+                ir.idxStr = c"static_77".as_ptr().cast_mut();
+                ir.needToFreeIdxStr = 0;
+                OK
+            }
+            unsafe extern "C" fn xf_rev(cur: *mut sqlite3_vtab_cursor, idx: c_int, s: *const c_char, argc: c_int, argv: *mut *mut sqlite3_value) -> c_int {
+                let mc = &mut *cur.cast::<MyCursor>();
+                let env = &*(*mc.vtab).env;
+                let sn = cstr_opt(s).unwrap_or_default();
+                let a0 = if argc > 0 { cstr_opt(sqlite3_value_text(*argv.add(0)).cast()).unwrap_or_default() } else { "-".into() };
+                let a1 = if argc > 1 { sqlite3_value_int64(*argv.add(1)) } else { -1 };
+                env.log.lock().unwrap().push(format!("{idx}:{sn}:{a0}:{a1}"));
+                let st = env.store.lock().unwrap();
+                *mc.rows = st.rows.iter().filter(|(_, r)| r.a == a1 && r.b == a0).map(|(&k, r)| (k, r.clone())).collect();
+                mc.idx = 0;
+                OK
+            }
+            let mut m = mem_module_raw();
+            m.xBestIndex = Some(bi_rev);
+            m.xFilter = Some(xf_rev);
+            let db = open_mem();
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let store = Arc::new(Mutex::new(MemStore::default()));
+            store.lock().unwrap().rows.insert(1, RowData { a: 10, b: "ten".into() });
+            store.lock().unwrap().rows.insert(2, RowData { a: 20, b: "twenty".into() });
+            let env = make_env(db, log.clone(), store, MemOpts::default(), None);
+            assert_eq!(sqlite3_create_module_v2(db, c"m".as_ptr(), &m, env, Some(drop_mod_env)), OK);
+            exec_ok(db, "CREATE VIRTUAL TABLE t USING m");
+            let mut st = null_mut();
+            assert_eq!(sqlite3_prepare_v2(db, c"SELECT a, b FROM t WHERE a = ?1 AND b = ?2".as_ptr(), -1, &mut st, null_mut()), OK);
+            assert_eq!(sqlite3_bind_int64(st, 1, 10), OK);
+            assert_eq!(sqlite3_bind_text(st, 2, c"ten".as_ptr(), 3, SQLITE_STATIC()), OK);
+            let mut rows1 = Vec::new();
+            while sqlite3_step(st) == SQLITE_ROW {
+                rows1.push(format!("{}|{}", sqlite3_column_int64(st, 0), cstr_opt(sqlite3_column_text(st, 1).cast()).unwrap()));
+            }
+            assert_eq!(sqlite3_reset(st), OK);
+            assert_eq!(sqlite3_bind_int64(st, 1, 20), OK);
+            assert_eq!(sqlite3_bind_text(st, 2, c"twenty".as_ptr(), 6, SQLITE_STATIC()), OK);
+            let mut rows2 = Vec::new();
+            while sqlite3_step(st) == SQLITE_ROW {
+                rows2.push(format!("{}|{}", sqlite3_column_int64(st, 0), cstr_opt(sqlite3_column_text(st, 1).cast()).unwrap()));
+            }
+            assert_eq!(sqlite3_finalize(st), OK);
+            assert_eq!(sqlite3_close(db), OK);
+            format!("r1={} r2={} log={}", rows1.join(";"), rows2.join(";"), log.lock().unwrap().join(","))
+        }
+
+        "vtab_hidden_columns_and_declare" => {
+            unsafe extern "C" fn xc_h(db: *mut sqlite3, p_aux: *mut c_void, _a: c_int, _v: *const *const c_char, pp: *mut *mut sqlite3_vtab, _e: *mut *mut c_char) -> c_int {
+                sqlite3_declare_vtab(db, c"CREATE TABLE x(a INT, h INT HIDDEN, b TEXT)".as_ptr());
+                *pp = alloc_vtab(p_aux.cast(), 0);
+                OK
+            }
+            unsafe extern "C" fn xcol_h(cur: *mut sqlite3_vtab_cursor, ctx: *mut sqlite3_context, col: c_int) -> c_int {
+                let mc = &*cur.cast::<MyCursor>();
+                let rows = &*mc.rows;
+                let row = &rows[mc.idx].1;
+                match col {
+                    0 => sqlite3_result_int64(ctx, row.a),
+                    1 => sqlite3_result_int64(ctx, row.a * 10),
+                    _ => sqlite3_result_text(ctx, row.b.as_ptr().cast(), row.b.len() as c_int, SQLITE_TRANSIENT()),
+                }
+                OK
+            }
+            unsafe extern "C" fn xupd_h(vt: *mut sqlite3_vtab, argc: c_int, argv: *mut *mut sqlite3_value, p_rowid: *mut sqlite3_int64) -> c_int {
+                let mv = &*vt.cast::<MyVTab>();
+                let env = &*mv.env;
+                if argc == 1 {
+                    return OK;
+                }
+                let a = sqlite3_value_int64(*argv.add(2));
+                let h = if sqlite3_value_type(*argv.add(3)) == SQLITE_NULL { -1 } else { sqlite3_value_int64(*argv.add(3)) };
+                let b = cstr_opt(sqlite3_value_text(*argv.add(4)).cast()).unwrap_or_default();
+                env.log.lock().unwrap().push(format!("ins:{a}:{h}:{b}"));
+                let mut st = env.store.lock().unwrap();
+                st.next_id += 1;
+                let id = st.next_id;
+                st.rows.insert(id, RowData { a, b });
+                *p_rowid = id;
+                OK
+            }
+            let mut m = mem_module_raw();
+            m.xCreate = Some(xc_h);
+            m.xConnect = Some(xc_h);
+            m.xColumn = Some(xcol_h);
+            m.xUpdate = Some(xupd_h);
+            let db = open_mem();
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let env = make_env(db, log.clone(), Default::default(), MemOpts::default(), None);
+            assert_eq!(sqlite3_create_module_v2(db, c"mh".as_ptr(), &m, env, Some(drop_mod_env)), OK);
+            exec_ok(db, "CREATE VIRTUAL TABLE th USING mh");
+            exec_ok(db, "INSERT INTO th VALUES (1, 'v1')");
+            exec_ok(db, "INSERT INTO th(a, h, b) VALUES (2, 99, 'v2')");
+            let star = fmt_rows(query_strs(db, "SELECT * FROM th ORDER BY a"));
+            let all = fmt_rows(query_strs(db, "SELECT a, h, b FROM th ORDER BY a"));
+            assert_eq!(sqlite3_close(db), OK);
+            format!("star={star} | all={all} | log={}", log.lock().unwrap().join(","))
+        }
+
+        "vtab_xintegrity_error_rc" => {
+            let db = open_mem();
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let e1 = make_env(db, log.clone(), Default::default(), MemOpts { integrity_rc: SQLITE_CORRUPT, integrity_err: Some("bad magic"), ..Default::default() }, None);
+            let e2 = make_env(db, log.clone(), Default::default(), MemOpts { integrity_rc: SQLITE_CORRUPT, integrity_err: None, ..Default::default() }, None);
+            assert_eq!(sqlite3_create_module_v2(db, c"m1".as_ptr(), &MEM_MOD, e1, Some(drop_mod_env)), OK);
+            assert_eq!(sqlite3_create_module_v2(db, c"m2".as_ptr(), &MEM_MOD, e2, Some(drop_mod_env)), OK);
+            exec_ok(db, "CREATE VIRTUAL TABLE t1 USING m1");
+            let r1 = fmt_rows(query_strs(db, "PRAGMA integrity_check"));
+            exec_ok(db, "CREATE VIRTUAL TABLE t2 USING m2");
+            let r2 = fmt_rows(query_strs(db, "PRAGMA integrity_check"));
+            assert_eq!(sqlite3_close(db), OK);
+            format!("r1={r1} | r2={r2} | log={}", log.lock().unwrap().join(","))
         }
 
         "vtab_joins_cte_subquery_and_reentrant" => {
