@@ -1,7 +1,7 @@
 name: scratch
 on:
   push:
-    branches: [scratch/win-crash]
+    branches: [scratch/win-stays]
 permissions:
   contents: read
 jobs:
@@ -22,23 +22,9 @@ jobs:
           git clone -q https://github.com/timur-shaikhulin/ox-sqlite ox-old
           git -C ox-old checkout -q e1f47d99e1fa25613e1d73a9a0e873626b8e27c7
           cp -r ox-old ox-new
-          cd ox-new && git apply ../scratch/crash/repair.patch && git status --short
+          cd ox-new && patch -p1 < ../scratch/stays/repair.patch && git status --short
       - run: |
-          for p in c old new; do (cd scratch/crash/$p && CARGO_TARGET_DIR=../t-$p cargo build --release 2>&1 | grep -E "^error|Finished" -A5); done
-          mkdir r && cp scratch/crash/t-*/release/crash-*.exe r/
-      - shell: pwsh
-        run: |
-          function Look($what) {
-            "##ZONE $what"; tzutil /g; ""
-            reg query HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation
-            foreach ($p in "c","old","new") { $p; & "r\crash-$p.exe" zone }
-          }
-          & scratch/crash/own-zone.ps1 -Bias -60 -Summer -60 -Start 3,0,5,2 -End 10,0,5,3
-          Look "own, as W. Europe"
-          & scratch/crash/own-zone.ps1 -Bias 300 -Summer -60 -Start 3,0,2,2 -End 11,0,1,2
-          Look "own, as Eastern"
-          & scratch/crash/own-zone.ps1 -Bias -630 -Summer -30 -Start 10,0,1,2 -End 4,0,1,2
-          Look "own, as Lord Howe"
-          & scratch/crash/own-zone.ps1 -Bias -345 -Summer 0
-          Look "own, as Nepal"
+          for p in c old new; do (cd scratch/stays/$p && CARGO_TARGET_DIR=../t-$p cargo build --release 2>&1 | grep -E "^error|Finished" -A5); done
+          for p in c old new; do scratch/stays/t-$p/release/stays-$p.exe > $p.txt 2>$p.err || echo "$p: exit $?"; done
+          echo "##C"; cat c.txt c.err; echo "##NEW"; cat new.txt new.err; echo "##OLD"; cat old.txt; echo "##DIFF C NEW"; diff c.txt new.txt && echo same
           exit 0
