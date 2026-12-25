@@ -46,6 +46,20 @@ ENVIRONMENT=()           # NAME=VALUE for building and testing
   bash "$here/repro/$SHARD.sh" 2>&1 | tee "$RESULTS_DIR/summary.md" || true
   exit 0
 }
+if [[ $SHARD == zz-ops* ]]; then
+  root=$(cd "$here/../.." && pwd); w=$(mktemp -d); oxsrc=$(cd "$root" && ci/fetch_ox_src.sh); . "$root/ci/versions.env"
+  [ -f "$root/build/orig/libsqlite3_orig.a" ] || "$root/ci/build_orig.sh" >&2
+  oxr=$(realpath "$oxsrc/$(dirname "$OX_CRATE_DIR")/ox-rusqlite"); mkdir "$w/lib"; cp "$root/build/orig/libsqlite3_orig.a" "$w/lib/libsqlite3.a"
+  for e in orig ox oxb; do
+    mkdir -p "$w/$e/src"; cp "$here/repro/zz_ops.rs" "$w/$e/src/main.rs"
+    case $e in orig) c='version = "=0.43.0"' ;; ox) c="package = \"ox-rusqlite\", path = \"$oxr\"" ;; oxb) c="package = \"ox-rusqlite\", path = \"$oxr\", features = [\"byte_range_locks\"]" ;; esac
+    printf '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n[workspace]\n[dependencies]\nrusqlite = { %s }\n' "$c" >"$w/$e/Cargo.toml"
+    SQLITE3_LIB_DIR="$w/lib" SQLITE3_INCLUDE_DIR="$w/lib" SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1 RUSTFLAGS="-C link-arg=-lm" CARGO_TARGET_DIR="$w/t-$e" cargo build -q --release --manifest-path "$w/$e/Cargo.toml" 2>&1 | grep -E '^error' -A6 || true
+  done
+  for n in 1 2 3; do for e in orig ox oxb; do mkdir "$w/r-$e-$n"; ( cd "$w/r-$e-$n"; timeout 400 "$w/t-$e/release/probe" >"$w/$e.$n" 2>&1 || echo "exit $?" ); done; done
+  for n in 1 2 3; do echo "OPS round $n: what, then ms and cpu ms of orig, ox, ox+byte_range_locks"; paste "$w/orig.$n" "$w/ox.$n" "$w/oxb.$n" | awk -F'\t' '{if(NF>=9) printf "%-52s %9s %6s %9s %6s %9s %6s\n",$1,$2,$3,$5,$6,$8,$9; else print}'; done
+  exit 0
+fi
 prepare() { :; }         # runs once in the repository, before it is copied for each engine
 . "$here/projects/$SHARD.sh"
 [ -n "$REPO" ] && [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "projects/$SHARD.sh names no repository or no full commit"; exit 1; }
