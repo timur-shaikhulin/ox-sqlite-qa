@@ -468,7 +468,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             )
             .unwrap();
             let p = l.sqlite3_malloc64(65536).unwrap();
-            l.sqlite3_free(Some(p));
+            l.sqlite3_free(p);
             l.sqlite3_memory_alarm(None, 0).unwrap();
             format!("fired={},ge1k={}", fired.load(Ordering::SeqCst), max_n.load(Ordering::SeqCst) >= 1024)
         }

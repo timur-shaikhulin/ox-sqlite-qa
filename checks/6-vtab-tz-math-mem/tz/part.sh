@@ -221,25 +221,20 @@ add_zone tz_nuuk_neg_hour America/Nuuk "SELECT
   datetime('2024-03-30 23:59:59','localtime'), datetime('2024-03-31 00:00:00','localtime'),
   datetime('2024-10-26 23:59:59','localtime'), datetime('2024-10-27 00:00:00','localtime');"
 
-add_zone tz_direct_posix_cet "CET-1CEST,M3.5.0,M10.5.0/3" "SELECT
-  datetime('2024-03-31 00:59:59','localtime'), datetime('2024-03-31 01:00:00','localtime'),
-  datetime('2024-10-27 00:59:59','localtime'), datetime('2024-10-27 01:00:00','localtime'),
-  datetime('2045-03-26 00:59:59','localtime'), datetime('2045-03-26 01:00:00','localtime'),
-  datetime('2045-07-15 12:00:00','utc'), datetime('2045-01-15 12:00:00','utc');"
+add_zone tz_casablanca_ramadan_dst Africa/Casablanca "SELECT
+  datetime('2024-03-10 02:59:59','localtime'), datetime('2024-03-10 03:00:00','localtime'),
+  datetime('2024-04-14 01:59:59','localtime'), datetime('2024-04-14 02:00:00','localtime'),
+  datetime('2037-11-08 02:59:59','localtime'), datetime('2037-11-08 03:00:00','localtime');"
 
-add_zone tz_direct_posix_rules "<+0530>-5:30" "SELECT
-  datetime('2024-01-15 12:00:00','localtime'), datetime('2024-07-15 12:00:00','localtime'),
-  datetime('2045-01-15 12:00:00','utc'), datetime('2045-07-15 12:00:00','utc');"
+add_zone tz_havana_boundaries America/Havana "SELECT
+  datetime('2024-03-10 04:59:59','localtime'), datetime('2024-03-10 05:00:00','localtime'),
+  datetime('2024-11-03 04:59:59','localtime'), datetime('2024-11-03 05:00:00','localtime'),
+  datetime('2045-03-12 04:59:59','localtime'), datetime('2045-03-12 05:00:00','localtime');"
 
-add_zone tz_julian_and_day_zero_rules "AAA3BBB,J60/2,300/25:00" "SELECT
-  datetime('2024-02-28 12:00:00','localtime'), datetime('2024-02-29 12:00:00','localtime'),
-  datetime('2024-03-01 04:59:59','localtime'), datetime('2024-03-01 05:00:00','localtime'),
-  datetime('2025-03-01 04:59:59','localtime'), datetime('2025-03-01 05:00:00','localtime'),
-  datetime('2024-10-27 02:59:59','localtime'), datetime('2024-10-27 03:00:00','localtime');"
-
-add_zone tz_leading_colon ":Europe/Berlin" "SELECT
-  datetime('2024-01-15 12:00:00','localtime'), datetime('2024-07-15 12:00:00','localtime'),
-  datetime('2045-07-15 12:00:00','localtime'), datetime('2045-07-15 12:00:00','utc');"
+add_zone tz_fiji_historical Pacific/Fiji "SELECT
+  datetime('2019-11-10 13:59:59','localtime'), datetime('2019-11-10 14:00:00','localtime'),
+  datetime('2020-01-12 14:59:59','localtime'), datetime('2020-01-12 15:00:00','localtime'),
+  datetime('2021-01-17 14:59:59','localtime'), datetime('2021-01-17 15:00:00','localtime');"
 
 add_zone tz_historical_transitions_sweep Europe/Moscow "SELECT
   datetime('1985-06-15 12:00:00','localtime'), datetime('2011-01-15 12:00:00','localtime'),

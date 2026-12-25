@@ -1977,13 +1977,16 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 };
                 for i in 0..n {
                     let c: Handle<sqlite3_index_constraint> = l.element(cons.unwrap(), i as usize);
-                    let cv = l.view(c);
+                    let (usable, op, col) = {
+                        let cv = l.view(c);
+                        (cv.usable(), cv.op(), cv.iColumn())
+                    };
                     let u: Handle<sqlite3_index_constraint_usage> = l.element(usage.unwrap(), i as usize);
-                    if cv.usable() != 0 && cv.op() == SQLITE_INDEX_CONSTRAINT_EQ as u8 {
-                        if cv.iColumn() == 0 {
+                    if usable != 0 && op == SQLITE_INDEX_CONSTRAINT_EQ as u8 {
+                        if col == 0 {
                             l.view_mut(u).set_argvIndex(2);
                             l.view_mut(u).set_omit(1);
-                        } else if cv.iColumn() == 1 {
+                        } else if col == 1 {
                             l.view_mut(u).set_argvIndex(1);
                             l.view_mut(u).set_omit(1);
                         }
