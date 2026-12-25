@@ -1,0 +1,4 @@
+# one runner each (see run.sh)
+states
+after-kill
+races
