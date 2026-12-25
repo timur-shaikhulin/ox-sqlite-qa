@@ -1,0 +1,144 @@
+# SHARD	SCRIPT	ISSUES (of ox-sqlite)	STATE	ACCEPTED
+# STATE: fixed: must be the same. fixed-slow: a time; fails when it is too slow twice.
+#   open: known, may differ. accepted: closed though it differs (by the owner's decision, or the
+#   rest was judged harmless); ACCEPTED is a Perl regular expression for the start of each case's line.
+s01	checks/6-database-copies/repro/backup-of-2-gib-out-of-memory.sh	249	open
+s01	checks/6-database-copies/repro/empty-source-loses-page-size.sh	250	open
+s01	checks/6-file-locking/repro/fat-volume.sh	229	fixed
+s02	checks/6-file-locking/repro/file-rotated.sh	233	fixed
+s02	checks/6-file-locking/repro/killed-then-readers.sh	236	fixed
+s02	checks/6-file-locking/repro/leftover-journal.sh	225	accepted	killed-while-new
+s02	checks/6-file-locking/repro/link-stays.sh	230	open
+s02	checks/6-file-locking/repro/long-name.sh	228	fixed
+s02	checks/6-file-locking/repro/moved-with-journal.sh	226	fixed
+s02	checks/6-file-locking/repro/new-file.sh	227	open
+s03	checks/6-file-locking/repro/other-build.sh	231	fixed
+s03	checks/6-file-locking/repro/other-closes-wal.sh	246	fixed
+s03	checks/6-file-locking/repro/read-only-stays-exclusive.sh	232	fixed
+s03	checks/6-file-locking/repro/readers-refused.sh	238	fixed
+s03	checks/6-file-locking/repro/writer-beside-readers.sh	234	accepted	writer-beside-readers
+s04	checks/6-file-locking/repro/writer-loses-commits.sh	237	fixed
+s04	checks/6-fixers-finds/repro/aggregate-needs-static.sh	209	open
+s04	checks/6-fixers-finds/repro/deleted-database-blocks-the-new.sh	207	fixed
+s05	checks/6-fixers-finds/repro/drop-if-exists-of-dropped.sh	208	fixed
+s05	checks/6-fixers-finds/repro/fork-child-closes-after-parent.sh	211	fixed
+s06	checks/6-fixers-finds/repro/fork-child-read-ends-parents-lock.sh	213	accepted	child_reads_in_parents_transaction\t
+s06	checks/6-fixers-finds/repro/fts5-auxdata-not-readable.sh	161	accepted	auxdata_(read_back|freed_with_clear_1)\t
+s06	checks/6-fixers-finds/repro/fts5-phrase-next.sh	205	open
+s06	checks/6-fixers-finds/repro/fulltext-write-count.sh	186	fixed
+s07	checks/6-fixers-finds/repro/inserts-beside-many-connections.sh	189	open
+s07	checks/6-fixers-finds/repro/new-name-while-locked.sh	206	fixed
+s07	checks/6-fixers-finds/repro/raise-abort-becomes-locked.sh	187	fixed
+s08	checks/6-fixers-finds/repro/refused-drop-counts-rows.sh	188	fixed
+s08	checks/6-functions-and-types/repro/scalar-function-slow.sh	260	open
+s09	checks/6-functions-and-types/repro/window-finalize-called-on-empty-frame.sh	259	open
+s09	checks/6-fuzz-and-speed/repro/counts-after-a-refused-write.sh	220	fixed
+s09	checks/6-fuzz-and-speed/repro/reading-rows.sh	219	open
+s09	checks/6-hooks-and-sessions/repro/blob-calls-slow.sh	239	open
+s09	checks/6-hooks-and-sessions/repro/preupdate-hook-slow.sh	235	open
+s10	checks/6-out-of-descriptors/repro/no-descriptor-for-a-temporary-file.sh	256	open
+s10	checks/6-out-of-descriptors/repro/out-of-descriptors-waits-for-a-lock.sh	255	open
+s10	checks/6-shared-memory/repro/attached-shared-memory-is-not-shared.sh	258	open
+s10	checks/6-shared-memory/repro/shared-memory-with-the-vfs-named.sh	257	open
+s10	checks/6-table-modules/repro/table-rows-slow.sh	242	open
+s10	checks/6-variant-hunt-2/repro/interrupt-before-first-row-stops-query.sh	58	fixed
+s10	checks/6-variant-hunt-2/repro/interrupt-between-rows-ignored.sh	57	fixed
+s10	checks/6-variant-hunt-2/repro/interrupt-handle-slows-every-statement.sh	61	fixed-slow
+s10	checks/6-variant-hunt-2/repro/localtime-slow-without-etc-localtime.sh	54	fixed-slow
+s10	checks/6-variant-hunt-2/repro/localtime-tz-file-path-is-utc.sh	55	fixed
+s10	checks/6-variant-hunt-2/repro/localtime-tz-summer-time-without-dates-is-utc.sh	53	fixed
+s11	checks/6-variant-hunt-2/repro/panic-in-hook-cancels-statement.sh	60	fixed
+s11	checks/6-variant-hunt-2/repro/prepare-cached-slow-with-many-columns.sh	62	fixed-slow
+s11	checks/6-variant-hunt-2/repro/read-only-uri-drops-file-lock.sh	59	fixed
+s11	checks/6-variant-hunt-2/repro/waiting-write-is-run-again.sh	56	fixed
+s11	checks/6-variant-hunt-3/repro/asinh-acosh-oldest-rust.sh	92	fixed
+s11	checks/6-variant-hunt-3/repro/auto-extension-error-text-panics-open.sh	78	fixed
+s11	checks/6-variant-hunt-3/repro/backup-one-page-steps-slow.sh	99	fixed-slow
+s11	checks/6-variant-hunt-3/repro/closures-kept-after-close-v2.sh	80	fixed-slow
+s12	checks/6-variant-hunt-3/repro/collation-needed-copies-instance.sh	86	accepted	collation_needed_(empty|100mb)_db_speed
+s12	checks/6-variant-hunt-3/repro/create-function-long-name-aborts.sh	79	fixed
+s12	checks/6-variant-hunt-3/repro/exclusive-locking-write-runs-twice.sh	97	fixed
+s12	checks/6-variant-hunt-3/repro/execute-batch-runs-to-the-end.sh	96	fixed
+s12	checks/6-variant-hunt-3/repro/failed-collation-closure-kept.sh	81	fixed-slow
+s12	checks/6-variant-hunt-3/repro/failed-commit-counts-rows.sh	85	fixed
+s12	checks/6-variant-hunt-3/repro/interrupt-from-hook-is-lost.sh	90	fixed
+s12	checks/6-variant-hunt-3/repro/interrupt-while-commit-waits.sh	91	fixed
+s13	checks/6-variant-hunt-3/repro/localtime-ignores-leap-seconds-of-zone-file.sh	87	fixed
+s13	checks/6-variant-hunt-3/repro/localtime-tz-string-with-a-flaw-is-utc.sh	95	fixed
+s13	checks/6-variant-hunt-3/repro/localtime-zone-file-footer-refused-is-utc.sh	84	fixed
+s13	checks/6-variant-hunt-3/repro/open-error-without-extended-code.sh	88	fixed
+s13	checks/6-variant-hunt-3/repro/own-statements-reach-callbacks.sh	94	fixed
+s13	checks/6-variant-hunt-3/repro/returning-commits-before-first-row.sh	93	fixed
+s13	checks/6-variant-hunt-3/repro/shrink-large-block-fails.sh	83	fixed
+s14	checks/6-variant-hunt-3/repro/waiting-statement-traced-again.sh	98	fixed
+s14	checks/6-variant-hunt-3/repro/writable-again-file-disk-io-error.sh	82	fixed
+s14	checks/6-variant-hunt-4/repro/attach-wal-with-read-only-shm.sh	114	fixed
+s14	checks/6-variant-hunt-4/repro/auto-extension-busy-timeout-kept.sh	119	fixed
+s14	checks/6-variant-hunt-4/repro/auto-extension-progress-handler-lost.sh	118	fixed
+s14	checks/6-variant-hunt-4/repro/backup-malformed-schema.sh	115	fixed
+s14	checks/6-variant-hunt-4/repro/batch-returning-lost-beside-reader.sh	116	fixed
+s15	checks/6-variant-hunt-4/repro/busy-timeout-text-runs-twice.sh	117	fixed
+s15	checks/6-variant-hunt-4/repro/external-reader-counts-own-process.sh	128	fixed
+s15	checks/6-variant-hunt-4/repro/fork-child-not-locked-out.sh	111	fixed
+s15	checks/6-variant-hunt-4/repro/fts5-tokenizer-nomem-panics.sh	125	fixed
+s15	checks/6-variant-hunt-4/repro/function-any-freed-after-nomem.sh	124	fixed
+s16	checks/6-variant-hunt-4/repro/interrupt-ignored-after-spill.sh	123	fixed
+s16	checks/6-variant-hunt-4/repro/left-logs-slow-later-opens.sh	122	fixed-slow
+s16	checks/6-variant-hunt-4/repro/localtime-empty-tz-ignores-universal-file.sh	127	fixed
+s16	checks/6-variant-hunt-4/repro/localtime-posixrules-slim-file-us-dates.sh	126	fixed
+s16	checks/6-variant-hunt-4/repro/long-batch-slow.sh	131	fixed-slow
+s16	checks/6-variant-hunt-4/repro/prepare-tail-error-differs.sh	121	fixed
+s16	checks/6-variant-hunt-4/repro/single-thread-stale-reads.sh	130	fixed
+s17	checks/6-variant-hunt-4/repro/temp-store-directory-one-instance.sh	120	accepted	temp_store_directory_of_other_connection\t
+s17	checks/6-variant-hunt-4/repro/two-descriptors-per-database.sh	110	open
+s17	checks/6-variant-hunt-4/repro/waiting-call-repeats-callbacks.sh	113	accepted	steps_waiting_for_writer\t1 steps_same=true progress_calls_same=true\t1 
+s17	checks/6-variant-hunt-4/repro/write-runs-twice-reader-other-instance.sh	129	fixed
+s17	checks/6-variant-hunt-5/repro/api-cached-statement-swapped-panics.sh	200	fixed
+s17	checks/6-variant-hunt-5/repro/api-cargo-features-refused.sh	199	open
+s17	checks/6-variant-hunt-5/repro/api-changeset-items-slow.sh	203	fixed-slow
+s18	checks/6-variant-hunt-5/repro/api-deserialize-size.sh	194	fixed
+s18	checks/6-variant-hunt-5/repro/api-drop-behavior-panic.sh	196	fixed
+s18	checks/6-variant-hunt-5/repro/api-extra-check-pragma-case.sh	201	fixed
+s18	checks/6-variant-hunt-5/repro/api-function-arguments-copied.sh	193	open
+s19	checks/6-variant-hunt-5/repro/api-older-than-rusqlite-044.sh	195	open
+s19	checks/6-variant-hunt-5/repro/api-prepare-cached-slow.sh	198	fixed-slow
+s19	checks/6-variant-hunt-5/repro/api-rarray-copied.sh	202	open
+s19	checks/6-variant-hunt-5/repro/api-vtab-error-texts.sh	197	open
+s20	checks/6-variant-hunt-5/repro/api-vtab-index-text.sh	204	open
+s20	checks/6-variant-hunt-5/repro/attached-wal-more-descriptors.sh	174	open
+s20	checks/6-variant-hunt-5/repro/backup-ignores-new-timeout.sh	165	fixed
+s20	checks/6-variant-hunt-5/repro/busy-handler-asked-after-no.sh	168	fixed
+s20	checks/6-variant-hunt-5/repro/connection-dropped-in-callback-keeps-lock.sh	171	fixed
+s20	checks/6-variant-hunt-5/repro/core-callbacks-slow.sh	191	fixed-slow
+s21	checks/6-variant-hunt-5/repro/fork-child-keeps-dead-parents-locks.sh	163	accepted	orphan_beside_(next_process_delete|next_process_wal|hot_journal)\t
+s21	checks/6-variant-hunt-5/repro/fork-during-call-child-open-hangs.sh	167	fixed-slow
+s21	checks/6-variant-hunt-5/repro/reader-enters-after-refused-commit.sh	172	open
+s21	checks/6-variant-hunt-5/repro/readonly-shm-attach-refuses-writes.sh	175	open
+s21	checks/6-variant-hunt-5/repro/script-trigger-in-name-slow.sh	176	fixed-slow
+s21	checks/6-variant-hunt-5/repro/session-calls-interrupt.sh	173	fixed
+s22	checks/6-variant-hunt-5/repro/session-iterate-stream-refused.sh	192	open
+s22	checks/6-variant-hunt-5/repro/unlock-notify-blob-open-hangs.sh	169	fixed
+s22	checks/6-variant-hunt-5/repro/wait-after-first-row-starts-again.sh	164	fixed
+s22	checks/6-variant-hunt-5/repro/wait-gives-up-its-lock.sh	166	open
+s22	checks/6-variant-hunt-5/repro/wal-reader-without-write-access-io-error.sh	170	fixed
+s22	checks/6-variant-hunt/repro/attach-file-open-in-another-connection-busy.sh	28	fixed
+s22	checks/6-variant-hunt/repro/backup-copies-snapshot.sh	38	fixed
+s23	checks/6-variant-hunt/repro/blob-read-snprintf-null-read-panic.sh	36	fixed
+s23	checks/6-variant-hunt/repro/busy-timeout-not-used-by-backup-blob-checkpoint.sh	30	fixed
+s23	checks/6-variant-hunt/repro/connection-takes-4gib-up-front.sh	41	accepted	(default|perturb|alloc_counting|mlockall_limit_1G|mlockall_unlimited|thp_always|overcommit_2)/
+s23	checks/6-variant-hunt/repro/failed-parameter-copy-skips-engine.sh	35	accepted	prepare@450000\t.*prepare_rc=7;errcode=7
+s23	checks/6-variant-hunt/repro/open-aborts-under-memory-limit.sh	40	accepted	(ulimit_v_128M/open_40|overcommit_2/open_64)_(memory|files).*code: OutOfMemory
+s23	checks/6-variant-hunt/repro/open-close-many-times-slower.sh	37	open
+s23	checks/6-variant-hunt/repro/path-non-utf8-name.sh	33	fixed
+s23	checks/6-variant-hunt/repro/pragma-busy-timeout-ignored.sh	27	fixed
+s23	checks/6-variant-hunt/repro/readonly-connection-can-write.sh	32	accepted	ro_hot_journal\t.*neither a regular file
+s24	checks/6-variant-hunt/repro/result-function-panics-on-large-value.sh	34	fixed
+s24	checks/6-variant-hunt/repro/shared-memory-database-not-shared.sh	29	fixed
+s24	checks/6-variant-hunt/repro/statement-oom-under-memory-limit.sh	39	accepted	overcommit_2/blob_600MB_with_8_open\t.*out of memory
+s24	checks/6-variant-hunt/repro/wal-without-write-access.sh	31	fixed
+s24	checks/8-real-projects/repro/copy-folder-in-use.sh	222	accepted	DIFF$
+s24	checks/8-real-projects/repro/crash-with-open-database.sh	218	accepted	DIFF$
+s24	checks/8-real-projects/repro/name-to-owned.sh	215	open
+s24	checks/8-real-projects/repro/read-only-processes.sh	221	fixed
+s24	checks/8-real-projects/repro/replaced-wal-file.sh	216	open
+s24	checks/8-real-projects/repro/small-reads.sh	223	accepted	DIFF$
