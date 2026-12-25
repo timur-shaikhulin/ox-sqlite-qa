@@ -55,7 +55,7 @@ impl ErrCfg {
 #[cfg(feature = "orig_044")]
 unsafe impl VTab for ErrTab {
     type Aux = ErrCfg;
-    type Cursor = ErrCur;
+    type Cursor<'a> = ErrCur;
     fn connect(
         _: &mut VTabConnection,
         aux: Option<&ErrCfg>,
