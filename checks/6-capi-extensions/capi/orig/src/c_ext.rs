@@ -99,6 +99,13 @@ extern "C" {
     pub fn sqlite3_open16(filename: *const c_void, ppDb: *mut *mut sqlite3) -> c_int;
     pub fn sqlite3_errmsg16(db: *mut sqlite3) -> *const c_void;
     pub fn sqlite3_complete16(sql: *const c_void) -> c_int;
+    pub fn sqlite3_prepare16(
+        db: *mut sqlite3,
+        zSql: *const c_void,
+        nByte: c_int,
+        ppStmt: *mut *mut sqlite3_stmt,
+        pzTail: *mut *const c_void,
+    ) -> c_int;
     pub fn sqlite3_prepare16_v2(
         db: *mut sqlite3,
         zSql: *const c_void,

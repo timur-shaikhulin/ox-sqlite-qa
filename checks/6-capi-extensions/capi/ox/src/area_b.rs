@@ -36,6 +36,8 @@ pub const CASES: &[&str] = &[
     "utf16_result_text16_bom_only",
     "utf16_column_text16_real_and_blob",
     "utf16_collation16_utf8_rep_and_replace",
+    "utf16_prepare16_v1_and_schema",
+    "utf16_bind_text64_encodings",
 ];
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -737,6 +739,47 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             let r2 = fmt_rows(query_strs(&mut l, db, "SELECT s FROM t ORDER BY s COLLATE u8c16"));
             let _ = l.sqlite3_close(db);
             format!("{rc1},{rc2}:{r1}|{r2}|log={}", log_take())
+        }
+        "utf16_prepare16_v1_and_schema" => {
+            let db = open_mem(&mut l);
+            exec_ok(&mut l, db, "CREATE TABLE t(x INT)");
+            let q = str_to_u16_ne_bytes("SELECT x FROM t; SELECT 99");
+            let (st_opt, tail) = l.sqlite3_prepare16(db, Some(&q)).unwrap();
+            let st = st_opt.unwrap();
+            let tail_off = q.len() - tail.len();
+            exec_ok(&mut l, db, "ALTER TABLE t ADD COLUMN y INT");
+            let s_rc = match l.sqlite3_step(st) {
+                Ok(Step::Row) => SQLITE_ROW,
+                Ok(Step::Done) => SQLITE_DONE,
+                Err(e) => e.code,
+            };
+            let f_rc = l.sqlite3_finalize(st).map_or_else(|e| e.code, |()| 0);
+            let _ = l.sqlite3_close(db);
+            format!("0:tail={tail_off}:step={s_rc}:fin={f_rc}")
+        }
+        "utf16_bind_text64_encodings" => {
+            let db = open_mem(&mut l);
+            let st = l.sqlite3_prepare_v2(db, Some(b"SELECT typeof(?1), hex(CAST(?1 AS BLOB)), ?1")).unwrap().0.unwrap();
+            let u_le: Vec<u8> = "é😀".encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let u_be: Vec<u8> = "é😀".encode_utf16().flat_map(u16::to_be_bytes).collect();
+            let u_nat = str_to_u16_ne_bytes("é😀");
+            let mut parts = Vec::new();
+            for (enc, bytes) in [
+                (TextEncoding::SQLITE_UTF16LE, &u_le),
+                (TextEncoding::SQLITE_UTF16BE, &u_be),
+                (TextEncoding::SQLITE_UTF16, &u_nat),
+            ] {
+                let rc = l.sqlite3_bind_text64(st, 1, Some(bytes), enc).map_or_else(|e| e.code, |()| 0);
+                let _ = l.sqlite3_step(st);
+                let ty = l.sqlite3_column_text(st, 0).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+                let hx = l.sqlite3_column_text(st, 1).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+                let c16 = fmt_u16_opt(l.sqlite3_column_text16(st, 2));
+                let _ = l.sqlite3_reset(st);
+                parts.push(format!("{}:{rc}:{ty}:{hx}:{c16}", enc.0));
+            }
+            let _ = l.sqlite3_finalize(st);
+            let _ = l.sqlite3_close(db);
+            parts.join(";")
         }
         _ => unreachable!(),
     };

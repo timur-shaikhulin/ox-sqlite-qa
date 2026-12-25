@@ -37,6 +37,8 @@ pub const CASES: &[&str] = &[
     "str_finish_empty_and_reset",
     "snprintf_edge_verbs",
     "val_subtype_cte_view_union",
+    "val_dup_pointer_value",
+    "str_vappendf_vmprintf_vsnprintf_floats",
 ];
 
 fn fn_sub_make(l: &mut Library, ctx: Option<Handle<sqlite3_context>>, args: &[Handle<sqlite3_value>]) {
@@ -752,6 +754,59 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             ));
             let _ = l.sqlite3_close(db);
             r
+        }
+        "val_dup_pointer_value" => {
+            let db = open_mem(&mut l);
+            l.sqlite3_create_function(
+                db,
+                c"mkp",
+                0,
+                FunctionFlags::SQLITE_UTF8,
+                Some(Box::new(|l: &mut Library, ctx: Option<Handle<sqlite3_context>>, _a: &[Handle<sqlite3_value>]| {
+                    l.sqlite3_result_pointer(ctx.unwrap(), Some(Box::new(123i32)), c"myptr");
+                })),
+                None,
+                None,
+            ).unwrap();
+            l.sqlite3_create_function(
+                db,
+                c"dupp",
+                1,
+                FunctionFlags::SQLITE_UTF8,
+                Some(Box::new(|l: &mut Library, ctx: Option<Handle<sqlite3_context>>, args: &[Handle<sqlite3_value>]| {
+                    let v = args[0];
+                    let orig_some = l.sqlite3_value_pointer(v, c"myptr").is_some();
+                    let dup = l.sqlite3_value_dup(v).unwrap();
+                    let dup_ty = l.sqlite3_value_type(dup).0;
+                    let dup_some = l.sqlite3_value_pointer(dup, c"myptr").is_some();
+                    l.sqlite3_value_free(dup);
+                    l.sqlite3_result_text(ctx.unwrap(), Some(format!("{orig_some},{dup_ty},{dup_some}").as_bytes()));
+                })),
+                None,
+                None,
+            ).unwrap();
+            let r = fmt_rows(query_strs(&mut l, db, "SELECT dupp(mkp())"));
+            let _ = l.sqlite3_close(db);
+            r
+        }
+        "str_vappendf_vmprintf_vsnprintf_floats" => {
+            let s = l.sqlite3_str_new(None).unwrap();
+            l.sqlite3_str_vappendf(
+                s,
+                c"%d:%.2f:%g:%s",
+                &mut [Arg::Int(7), Arg::Double(3.14159), Arg::Double(-0.00025), Arg::Text(c"ok")],
+            );
+            let o1 = l.sqlite3_str_finish(s).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+
+            let o2 = l
+                .sqlite3_vmprintf(c"%.3f|%e|%s", &mut [Arg::Double(-12.5), Arg::Double(1500.0), Arg::Text(c"xy")])
+                .map(|c| c.to_string_lossy().into_owned())
+                .unwrap_or_default();
+
+            let mut buf = [0u8; 64];
+            l.sqlite3_vsnprintf(Some(&mut buf), c"%+07.2f|%s", &mut [Arg::Double(4.5), Arg::Text(c"z")]);
+            let o3 = CStr::from_bytes_until_nul(&buf).unwrap().to_string_lossy().into_owned();
+            format!("{o1}||{o2}||{o3}")
         }
         _ => unreachable!(),
     };

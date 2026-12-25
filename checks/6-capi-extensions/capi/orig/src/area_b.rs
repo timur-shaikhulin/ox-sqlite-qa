@@ -38,6 +38,8 @@ pub const CASES: &[&str] = &[
     "utf16_result_text16_bom_only",
     "utf16_column_text16_real_and_blob",
     "utf16_collation16_utf8_rep_and_replace",
+    "utf16_prepare16_v1_and_schema",
+    "utf16_bind_text64_encodings",
 ];
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -783,6 +785,41 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 let r2 = fmt_rows(query_strs(db, "SELECT s FROM t ORDER BY s COLLATE u8c16"));
                 sqlite3_close(db);
                 format!("{rc1},{rc2}:{r1}|{r2}|log={}", log_take())
+            }
+            "utf16_prepare16_v1_and_schema" => {
+                let db = open_mem();
+                exec_ok(db, "CREATE TABLE t(x INT)");
+                let q = str_to_u16_ne_bytes("SELECT x FROM t; SELECT 99");
+                let mut st = null_mut();
+                let mut tail: *const c_void = null();
+                let rc1 = sqlite3_prepare16(db, q.as_ptr().cast(), q.len() as c_int, &mut st, &mut tail);
+                let tail_off = if tail.is_null() { -1 } else { (tail as usize - q.as_ptr() as usize) as isize };
+                exec_ok(db, "ALTER TABLE t ADD COLUMN y INT");
+                let s_rc = sqlite3_step(st);
+                let f_rc = sqlite3_finalize(st);
+                sqlite3_close(db);
+                format!("{rc1}:tail={tail_off}:step={s_rc}:fin={f_rc}")
+            }
+            "utf16_bind_text64_encodings" => {
+                let db = open_mem();
+                let mut st = null_mut();
+                sqlite3_prepare_v2(db, c"SELECT typeof(?1), hex(CAST(?1 AS BLOB)), ?1".as_ptr(), -1, &mut st, null_mut());
+                let u_le: Vec<u8> = "é😀".encode_utf16().flat_map(u16::to_le_bytes).collect();
+                let u_be: Vec<u8> = "é😀".encode_utf16().flat_map(u16::to_be_bytes).collect();
+                let u_nat = str_to_u16_ne_bytes("é😀");
+                let mut parts = Vec::new();
+                for (enc, bytes) in [(SQLITE_UTF16LE, &u_le), (SQLITE_UTF16BE, &u_be), (SQLITE_UTF16, &u_nat)] {
+                    let rc = sqlite3_bind_text64(st, 1, bytes.as_ptr().cast(), bytes.len() as u64, SQLITE_TRANSIENT(), enc as u8);
+                    sqlite3_step(st);
+                    let ty = cstr_opt(sqlite3_column_text(st, 0).cast()).unwrap_or_default();
+                    let hx = cstr_opt(sqlite3_column_text(st, 1).cast()).unwrap_or_default();
+                    let c16 = fmt_u16_opt(sqlite3_column_text16(st, 2));
+                    sqlite3_reset(st);
+                    parts.push(format!("{enc}:{rc}:{ty}:{hx}:{c16}"));
+                }
+                sqlite3_finalize(st);
+                sqlite3_close(db);
+                parts.join(";")
             }
             _ => unreachable!(),
         };

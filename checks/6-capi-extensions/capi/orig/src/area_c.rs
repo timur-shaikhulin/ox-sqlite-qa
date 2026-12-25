@@ -39,6 +39,8 @@ pub const CASES: &[&str] = &[
     "str_finish_empty_and_reset",
     "snprintf_edge_verbs",
     "val_subtype_cte_view_union",
+    "val_dup_pointer_value",
+    "str_vappendf_vmprintf_vsnprintf_floats",
 ];
 
 extern "C" {
@@ -779,6 +781,47 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 ));
                 sqlite3_close(db);
                 r
+            }
+            "val_dup_pointer_value" => {
+                unsafe extern "C" fn fn_mk_ptr(ctx: *mut sqlite3_context, _n: c_int, _a: *mut *mut sqlite3_value) {
+                    let b = Box::into_raw(Box::new(123i32));
+                    unsafe extern "C" fn d(p: *mut c_void) {
+                        drop(Box::from_raw(p.cast::<i32>()));
+                    }
+                    sqlite3_result_pointer(ctx, b.cast(), c"myptr".as_ptr(), Some(d));
+                }
+                unsafe extern "C" fn fn_dup_ptr(ctx: *mut sqlite3_context, _n: c_int, args: *mut *mut sqlite3_value) {
+                    let v = *args;
+                    let orig_some = !sqlite3_value_pointer(v, c"myptr".as_ptr()).is_null();
+                    let dup = sqlite3_value_dup(v);
+                    let dup_ty = sqlite3_value_type(dup);
+                    let dup_some = !sqlite3_value_pointer(dup, c"myptr".as_ptr()).is_null();
+                    sqlite3_value_free(dup);
+                    let cs = CString::new(format!("{orig_some},{dup_ty},{dup_some}")).unwrap();
+                    sqlite3_result_text(ctx, cs.as_ptr(), cs.as_bytes().len() as c_int, SQLITE_TRANSIENT());
+                }
+                let db = open_mem();
+                sqlite3_create_function(db, c"mkp".as_ptr(), 0, SQLITE_UTF8, null_mut(), Some(fn_mk_ptr), None, None);
+                sqlite3_create_function(db, c"dupp".as_ptr(), 1, SQLITE_UTF8, null_mut(), Some(fn_dup_ptr), None, None);
+                let r = fmt_rows(query_strs(db, "SELECT dupp(mkp())"));
+                sqlite3_close(db);
+                r
+            }
+            "str_vappendf_vmprintf_vsnprintf_floats" => {
+                let s = sqlite3_str_new(null_mut());
+                qa_str_vappendf(s, c"%d:%.2f:%g:%s".as_ptr(), 7 as c_int, 3.14159f64, -0.00025f64, c"ok".as_ptr());
+                let fin = sqlite3_str_finish(s);
+                let o1 = cstr_opt(fin).unwrap_or_default();
+                if !fin.is_null() { sqlite3_free(fin.cast()); }
+
+                let m = qa_vmprintf(c"%.3f|%e|%s".as_ptr(), -12.5f64, 1500.0f64, c"xy".as_ptr());
+                let o2 = cstr_opt(m).unwrap_or_default();
+                if !m.is_null() { sqlite3_free(m.cast()); }
+
+                let mut buf = [0u8; 64];
+                qa_vsnprintf(64, buf.as_mut_ptr().cast(), c"%+07.2f|%s".as_ptr(), 4.5f64, c"z".as_ptr());
+                let o3 = CStr::from_bytes_until_nul(&buf).unwrap().to_string_lossy().into_owned();
+                format!("{o1}||{o2}||{o3}")
             }
             _ => unreachable!(),
         };

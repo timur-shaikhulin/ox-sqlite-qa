@@ -40,6 +40,7 @@ pub const CASES: &[&str] = &[
     "fts5_aux_order_by_rank",
     "fts5_aux_xquery_phrase_abort_err",
     "fts5_tok_colocated_offset_and_prefix",
+    "fts5_tok_find_v1_v2_cross",
 ];
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -761,6 +762,16 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING fts5(x, tokenize='t2')");
             exec_ok(&mut l, db, "INSERT INTO t VALUES ('big house'), ('tiny room')");
             fmt_rows(query_strs(&mut l, db, "SELECT rowid, highlight(t, 0, '[', ']'), snippet(t, 0, '<', '>', '...', 5), offsets(t) FROM t WHERE t MATCH 'lar*'"))
+        }
+        "fts5_tok_find_v1_v2_cross" => {
+            assert_eq!(l.fts5_api_xCreateTokenizer(api, api, c"cv1", make_tokenizer(0)), SQLITE_OK);
+            assert_eq!(l.fts5_api_xCreateTokenizer_v2(api, api, c"cv2", make_tokenizer_v2(2)), SQLITE_OK);
+            let ft = l.alloc::<fts5_tokenizer>().unwrap();
+            let r1 = l.fts5_api_xFindTokenizer(api, api, c"cv2", None, ft);
+            l.free_record(ft);
+            let (r2, f2) = l.fts5_api_xFindTokenizer_v2(api, api, c"cv1", None);
+            let v2 = f2.map_or(-1, |h| l.view(h).iVersion());
+            format!("v1_on_v2={r1};v2_on_v1={r2}:ver={v2}")
         }
         _ => unreachable!(),
     };

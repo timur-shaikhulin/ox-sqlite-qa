@@ -38,6 +38,7 @@ pub const CASES: &[&str] = &[
     "control_version",
     "vfs_deterministic_time_and_random",
     "db_config_more_flags_and_reset_db",
+    "vfs_v2_current_time_int64",
 ];
 
 #[derive(Default)]
@@ -523,7 +524,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             let db = open_mem(&mut l);
             let mut cur = -1i32;
             let rc = l.sqlite3_db_config(db, DbConfig(999999), &mut [Arg::Int(0), Arg::OutInt(&mut cur)]).map_or_else(|e| e.code, |()| 0);
-            let e = l.sqlite3_errcode(db);
+            let e = l.sqlite3_errcode(db).0;
             let m = l.sqlite3_errmsg(db).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
             let _ = l.sqlite3_close(db);
             format!("{rc}:{e}:{m}")
@@ -797,7 +798,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             let st: VSt = Default::default();
             let io = l.table(make_io_methods(&st));
             let vfs = l.table(make_vfs(&st, io, c"memqa"));
-            l.sqlite3_vfs_register(vfs, 0).unwrap();
+            l.sqlite3_vfs_register(vfs, 1).unwrap();
             let db = l.sqlite3_open_v2(c"dt.db", OpenFlags::SQLITE_OPEN_READWRITE | OpenFlags::SQLITE_OPEN_CREATE, Some("memqa")).unwrap();
             let r = fmt_rows(query_strs(&mut l, db, "SELECT unixepoch('now'), datetime('now'), hex(randomblob(8)), random()"));
             l.sqlite3_close(db).unwrap();
@@ -831,6 +832,23 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             let after = fmt_rows(query_strs(&mut l, db, "SELECT count(*) FROM sqlite_schema"));
             let _ = l.sqlite3_close(db);
             format!("{}|ws={rc_ws},{upd_sm:?},{rc_ws0}|rst={rc_rst},{after}", res.join(","))
+        }
+        "vfs_v2_current_time_int64" => {
+            let st: VSt = Default::default();
+            let io = l.table(make_io_methods(&st));
+            let mut v = make_vfs(&st, io, c"memqa2");
+            v.iVersion = 2;
+            v.xCurrentTimeInt64 = Some(Arc::new(|_l: &mut Library, _vfs: Option<Handle<sqlite3_vfs>>, p: &mut i64| {
+                *p = 212_602_461_296_789;
+                SQLITE_OK
+            }));
+            let vfs = l.table(v);
+            l.sqlite3_vfs_register(vfs, 0).unwrap();
+            let db = l.sqlite3_open_v2(c"v2.db", OpenFlags::SQLITE_OPEN_READWRITE | OpenFlags::SQLITE_OPEN_CREATE, Some("memqa2")).unwrap();
+            let r = fmt_rows(query_strs(&mut l, db, "SELECT datetime('now', 'subsec'), unixepoch('now', 'subsec')"));
+            l.sqlite3_close(db).unwrap();
+            l.sqlite3_vfs_unregister(vfs).unwrap();
+            r
         }
         _ => unreachable!(),
     };

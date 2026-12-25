@@ -40,6 +40,7 @@ pub const CASES: &[&str] = &[
     "control_version",
     "vfs_deterministic_time_and_random",
     "db_config_more_flags_and_reset_db",
+    "vfs_v2_current_time_int64",
 ];
 
 #[derive(Default)]
@@ -909,7 +910,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             }
             "vfs_deterministic_time_and_random" => {
                 let mut vfs = make_vfs(c"memqa");
-                sqlite3_vfs_register(&mut *vfs, 0);
+                sqlite3_vfs_register(&mut *vfs, 1);
                 let mut db = null_mut();
                 sqlite3_open_v2(c"dt.db".as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, c"memqa".as_ptr());
                 let r = fmt_rows(query_strs(db, "SELECT unixepoch('now'), datetime('now'), hex(randomblob(8)), random()"));
@@ -944,6 +945,23 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 let after = fmt_rows(query_strs(db, "SELECT count(*) FROM sqlite_schema"));
                 sqlite3_close(db);
                 format!("{}|ws={rc_ws},{upd_sm:?},{rc_ws0}|rst={rc_rst},{after}", res.join(","))
+            }
+            "vfs_v2_current_time_int64" => {
+                unsafe extern "C" fn vfs_ct64(_vfs: *mut sqlite3_vfs, p: *mut i64) -> c_int {
+                    // 2025-01-01 12:34:56.789 UTC in Julian ms: 2460676.5 days + 12h34m56.789s = 212602461296789
+                    *p = 212_602_461_296_789;
+                    SQLITE_OK
+                }
+                let mut vfs = make_vfs(c"memqa2");
+                vfs.iVersion = 2;
+                vfs.xCurrentTimeInt64 = Some(vfs_ct64);
+                sqlite3_vfs_register(&mut *vfs, 0);
+                let mut db = null_mut();
+                sqlite3_open_v2(c"v2.db".as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, c"memqa2".as_ptr());
+                let r = fmt_rows(query_strs(db, "SELECT datetime('now', 'subsec'), unixepoch('now', 'subsec')"));
+                sqlite3_close(db);
+                sqlite3_vfs_unregister(&mut *vfs);
+                r
             }
             _ => unreachable!(),
         };

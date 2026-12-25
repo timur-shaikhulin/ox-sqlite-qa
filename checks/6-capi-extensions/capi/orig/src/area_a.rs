@@ -42,6 +42,7 @@ pub const CASES: &[&str] = &[
     "fts5_aux_order_by_rank",
     "fts5_aux_xquery_phrase_abort_err",
     "fts5_tok_colocated_offset_and_prefix",
+    "fts5_tok_find_v1_v2_cross",
 ];
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -895,6 +896,25 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 exec_ok(db, "CREATE VIRTUAL TABLE t USING fts5(x, tokenize='t2')");
                 exec_ok(db, "INSERT INTO t VALUES ('big house'), ('tiny room')");
                 fmt_rows(query_strs(db, "SELECT rowid, highlight(t, 0, '[', ']'), snippet(t, 0, '<', '>', '...', 5), offsets(t) FROM t WHERE t MATCH 'lar*'"))
+            }
+            "fts5_tok_find_v1_v2_cross" => {
+                assert_eq!(reg_tok(api, c"cv1", 0), SQLITE_OK);
+                let tv2 = fts5_tokenizer_v2 {
+                    iVersion: 2,
+                    xCreate: Some(tok_create),
+                    xDelete: Some(tok_delete),
+                    xTokenize: Some(tok_tokenize_v2),
+                };
+                let api2 = &*(api as *const fts5_api).cast::<Fts5ApiV2>();
+                assert_eq!(api2.xCreateTokenizer_v2.unwrap()(api, c"cv2".as_ptr(), null_mut(), &tv2 as *const fts5_tokenizer_v2 as *mut fts5_tokenizer_v2, None), SQLITE_OK);
+                let mut f1 = std::mem::zeroed();
+                let mut ud1 = null_mut();
+                let r1 = (*api).xFindTokenizer.unwrap()(api, c"cv2".as_ptr(), &mut ud1, &mut f1);
+                let mut f2: *mut fts5_tokenizer_v2 = null_mut();
+                let mut ud2 = null_mut();
+                let r2 = api2.xFindTokenizer_v2.unwrap()(api, c"cv1".as_ptr(), &mut ud2, &mut f2);
+                let v2 = if f2.is_null() { -1 } else { (*f2).iVersion };
+                format!("v1_on_v2={r1};v2_on_v1={r2}:ver={v2}")
             }
             _ => unreachable!(),
         };
