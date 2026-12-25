@@ -774,7 +774,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             l.alloc_bytes(ud, 8).fill(0);
             let (r2, f2) = l.fts5_api_xFindTokenizer_v2(api, api, c"cv1", Some(ud.cast()));
             let v2 = f2.map_or(-1, |h| l.view(h).iVersion());
-            l.sqlite3_free(Some(ud));
+            l.sqlite3_free(ud);
             format!("v1_on_v2={r1};v2_on_v1={r2}:ver={v2}")
         }
         _ => unreachable!(),
