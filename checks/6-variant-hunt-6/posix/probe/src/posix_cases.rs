@@ -247,7 +247,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let ldir = dir.join("locks");
             fs::create_dir_all(&ldir).unwrap();
             let mut holder = spawn_fcntl_holder(&ldir, 120, false);
-            let mut c_orig = spawn_role(&orig_bin(), "orig_hold_lock", &[db.to_str().unwrap(), "SHARED"]);
+            let mut c_orig = spawn_role(&orig_bin(), "orig_hold_lock", &[db.to_str().unwrap(), "EXCLUSIVE"]);
             wait_ready(&mut c_orig);
 
             let c = Connection::open(&db)?;
@@ -266,7 +266,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             full.truncate(full.len().saturating_sub(2));
             let r_lowfd = say_ok(c.execute_batch("INSERT INTO t VALUES(999, 'a', x'01')"));
             drop(full);
-            let r_after = say_ok(c.execute_batch("INSERT INTO t VALUES(999, 'a', x'01')"));
+            let r_after = say_ok(c.execute_batch("INSERT INTO t VALUES(9999, 'a', x'01')"));
             drop(c);
             let _ = holder.stdin.take();
             let _ = holder.wait();
@@ -294,7 +294,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             for mode in ["DELETE", "TRUNCATE", "PERSIST"] {
                 let db = dir.join(format!("t_{mode}.db"));
                 fill_table(&db, "a", 20)?;
-                let c = Connection::open(&db)?;
+                let c = open_unix(&db)?;
                 c.query_row(&format!("PRAGMA journal_mode={mode}"), [], |_| Ok(()))?;
                 c.execute("INSERT INTO t VALUES(100, 'ox1', x'01')", [])?;
                 let sh1 = shell(&db, "INSERT INTO t VALUES(101, 'c1', x'02'); SELECT count(*) FROM t;");
@@ -310,7 +310,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let ldir = dir.join("locks");
             fs::create_dir_all(&ldir).unwrap();
             let mut holder = spawn_fcntl_holder(&ldir, 180, false);
-            let mut orig = spawn_role(&orig_bin(), "orig_hold_lock", &[db.to_str().unwrap(), "SHARED"]);
+            let mut orig = spawn_role(&orig_bin(), "orig_hold_lock", &[db.to_str().unwrap(), "EXCLUSIVE"]);
             wait_ready(&mut orig);
 
             let c = Connection::open(&db)?;
@@ -548,7 +548,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let db1 = d1.join("a.db");
             fill_table(&db1, "init", 10)?;
             let c = Connection::open(&db1)?;
-            c.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES(11, 'mv', x'01');")?;
+            c.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES(100, 'mv', x'01');")?;
             fs::rename(&d1, &d2).unwrap();
             let cm = say_ok(c.execute_batch("COMMIT"));
             let cnt1 = say(int(&c, "SELECT count(*) FROM t"));

@@ -338,7 +338,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
         }
         "or_fail_commit_busy_with_busy_handler" => {
             let p = dir.join("busy.db");
-            let c1 = Connection::open(&p)?;
+            let mut c1 = Connection::open(&p)?;
             c1.execute_batch("CREATE TABLE t(a INT UNIQUE); INSERT INTO t VALUES(1);")?;
             c1.busy_handler(Some(|_| false))?;
             let c2 = Connection::open(&p)?;
@@ -436,7 +436,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             format!("first={first:?} again={again:?}")
         }
         "stmt_step_row_with_returning_and_busy_handler" => {
-            let c = Connection::open(dir.join("ret.db"))?;
+            let mut c = Connection::open(dir.join("ret.db"))?;
             c.busy_handler(Some(|_| false))?;
             c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB);")?;
             let mut st = c.prepare("INSERT INTO t VALUES(?1, ?2), (?3, ?4) RETURNING id, length(b), substr(hex(b),1,4)")?;
@@ -469,7 +469,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             out.join(" ")
         }
         "blob_incremental_write_with_busy_handler_and_reopen" => {
-            let c = Connection::open(dir.join("blob.db"))?;
+            let mut c = Connection::open(dir.join("blob.db"))?;
             c.busy_handler(Some(|_| false))?;
             c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB); INSERT INTO t VALUES(1, zeroblob(16)), (2, zeroblob(16));")?;
             let mut blob = c.blob_open(rusqlite::MAIN_DB, "t", "b", 1, false)?;
