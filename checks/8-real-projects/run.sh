@@ -175,3 +175,28 @@ for round in $(seq "$ROUNDS"); do
   done
 done
 python3 -I "$here/compare.py" "$SHARD" "$RESULTS_DIR" "$ROUNDS" "$RESULTS_DIR"
+if [ -n "${PERF:-}" ]; then
+  sudo -n apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" time strace >/dev/null 2>&1 || sudo -n apt-get install -y -qq linux-tools-azure time strace >/dev/null 2>&1 || echo "no tools"
+  sudo -n sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 || true
+  t=$PERF
+  for e in orig ox; do
+    for bin in $(sudo -n find "$work/target-$e" -name "stacks_signer*" -type f -perm -u+x -size +5M); do
+      full=$(sudo -n -u tests "$bin" --list 2>/dev/null | grep "::$t: test" | head -1 | sed 's/: test$//') || true
+      [ -z "$full" ] || break
+    done
+    echo "== PERF $e $full"
+    cd "$work/$e/project/stacks-signer"
+    sudo -n -u tests timeout 200 /usr/bin/time -f "%e s wall, %U s user, %S s system, %w waits, %c switches, %M KB" "$bin" --exact "$full" 2>&1 | grep -E " wall|test result|EVIDENCE" || true
+    sudo -n timeout 200 perf record -q -F 1999 --call-graph fp -o /tmp/p.data -- sudo -n -u tests "$bin" --exact "$full" >/dev/null 2>&1 || true
+    sudo -n timeout 120 perf report -i /tmp/p.data --no-inline --no-children -g none --percent-limit 0.8 --stdio 2>/dev/null | grep -v '^#' | grep . | cut -c1-170 | head -35 || true
+    echo "-- with callees"
+    sudo -n timeout 120 perf report -i /tmp/p.data --no-inline --children -g none --percent-limit 5 --stdio 2>/dev/null | grep -v '^#' | grep . | cut -c1-190 | head -60 || true
+    sudo -n chmod a+rx /tmp; sudo -n timeout -s INT 170 strace -f -c -o /tmp/st.txt sudo -n -u tests "$bin" --exact "$full" >/dev/null 2>&1 || true
+    head -22 /tmp/st.txt || true
+    sudo -n timeout -s INT 60 strace -f -ttt -y -e 'trace=!futex,sched_yield' -o /tmp/st2.txt sudo -n -u tests "$bin" --exact "$full" >/dev/null 2>&1 || true
+    echo "-- gaps over 0.2 s between system calls"
+    sudo -n awk '{t=$2; if(p && t-p>0.2 && n++<8) {printf "GAP %.3f after: %s\n   before: %s\n", t-p, substr(l,1,170), substr($0,1,170)} p=t; l=$0}' /tmp/st2.txt || true
+    sudo -n rm -f /tmp/st.txt /tmp/st2.txt /tmp/p.data
+    cd "$here"
+  done
+fi
