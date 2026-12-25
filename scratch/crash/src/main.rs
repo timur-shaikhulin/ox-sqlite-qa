@@ -35,6 +35,11 @@ fn main() {
             println!("COMMITTED"); std::io::stdout().flush().unwrap();
             std::thread::sleep(Duration::from_secs(20));
         }
+        "zone" => {
+            let c = Connection::open_in_memory().unwrap();
+            let v: String = c.query_row("SELECT group_concat(datetime(value, 'localtime'), ' | ') FROM json_each('[\"2026-01-15 00:00\",\"2026-03-08 06:59\",\"2026-03-08 07:00\",\"2026-07-15 00:00\",\"2026-10-03 15:29\",\"2026-10-03 15:30\",\"2026-10-25 01:00\"]')", [], |r| r.get(0)).unwrap();
+            println!("{v}");
+        }
         "read" => println!("{}", DBS.map(|db| read(&a[2], db).unwrap_or_else(|e| format!("<{e}>"))).join(" ")),
         "drive" => {
             let (writer, reader, kind, rounds) = (&a[2], &a[3], &a[4], a[5].parse::<u64>().unwrap());

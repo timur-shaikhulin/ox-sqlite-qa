@@ -26,9 +26,23 @@ jobs:
       - run: |
           for p in c old new; do (cd scratch/crash/$p && CARGO_TARGET_DIR=../t-$p cargo build --release 2>&1 | grep -E "^error|Finished" -A5); done
           mkdir r && cp scratch/crash/t-*/release/crash-*.exe r/
-      - run: |
-          cd r; P=$(cygpath -w "$PWD")
-          for k in during after; do for p in "c c" "old c" "new c" "old new" "new old" "new new"; do set -- $p
-            echo "== written by $1, recovered by $2, killed $k the commit"; ./crash-c.exe drive "$P\\crash-$1.exe" "$P\\crash-$2.exe" $k 12; done; done
-      - run: |
-          cd ox-new/crates/ox-rusqlite && cargo test --test level2 2>&1 | grep -E "^error|^test |test result|panicked"
+      - shell: cmd
+        run: |
+          set K=HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation
+          for %%z in ("W. Europe Standard Time" "Eastern Standard Time" "Eastern Standard Time_dstoff" "Lord Howe Standard Time" "India Standard Time") do (
+            echo ##ZONE %%~z
+            tzutil /s %%z
+            for %%p in (c old new) do (
+              echo %%p
+              r\crash-%%p.exe zone
+            )
+            echo ##ZONE %%~z, its name taken away
+            reg add %K% /v TimeZoneKeyName /t REG_SZ /d "Own zone" /f
+            tzutil /g
+            echo.
+            for %%p in (c old new) do (
+              echo %%p
+              r\crash-%%p.exe zone
+            )
+          )
+          exit /b 0
