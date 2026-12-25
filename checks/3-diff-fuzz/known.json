@@ -5,5 +5,11 @@
    "also": ["(?m)^-[1-9][0-9]*$", "(?m)^\\+0$"],
    "only": {"out": ["-[1-9][0-9]*", "\\+0"]},
    "paired": ["out"],
-   "without": "(?i)^\\s*pragma\\s+(\\w+\\.)?mmap_size\\b[^;]*;?\\s*(--.*)?$"}
+   "without": "(?i)^\\s*pragma\\s+(\\w+\\.)?mmap_size\\b[^;]*;?\\s*(--.*)?$"},
+  {"issue": 247,
+   "kinds": ["files"],
+   "pattern": "(?i)\\bvfs=unix-excl\\b",
+   "also": ["(?i)\\bmode=ro\\b", "(?i)journal_mode\\s*=\\s*'?wal\\b", "(?m)^\\+[0-9a-f]{64}  \\./.+-shm$"],
+   "only": {"files": ["\\+[0-9a-f]{64}  \\./.+-shm"]},
+   "max_changed": 1}
 ]
