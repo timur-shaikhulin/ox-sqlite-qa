@@ -196,7 +196,7 @@ for c in $main_cases $extra_cases $times; do
   fi
   tee -a "$tsv" <"$work/out/$c"
   case $(cut -f3 "$work/out/$c") in
-    *exit=* | *"no answer"* | *"setup "* | *"setup:"* | *panic*)
+    *exit=* | *"no answer"* | *"setup "* | *"setup:"* | *panicked*)
       echo "the original did not finish the case $c"
       broken=1
       ;;
