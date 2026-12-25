@@ -1,10 +1,9 @@
 use crate::util::*;
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::statement::StatementStatus;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::{FromSqlError, Null, Value};
 use rusqlite::vtab::{array, series};
-use rusqlite::{Connection, OpenFlags, Result};
+use rusqlite::{Connection, OpenFlags, Result, StatementStatus};
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;

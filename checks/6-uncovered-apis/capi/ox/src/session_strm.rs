@@ -262,7 +262,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 Err(e) => format!("start_err={}", e.code),
                 Ok(it) => {
                     let mut steps = 0;
-                    let mut last_s = SQLITE_OK;
+                    let last_s: i32;
                     loop {
                         match l.sqlite3changeset_next(it) {
                             Ok(Step::Row) => steps += 1,

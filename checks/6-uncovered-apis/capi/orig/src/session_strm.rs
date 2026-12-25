@@ -309,7 +309,7 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             let rc_start = sqlite3changeset_start_strm(&mut it, Some(x_in), (&mut sin as *mut StrmIn).cast());
             let rc_fin = if rc_start == SQLITE_OK && !it.is_null() {
                 let mut steps = 0;
-                let mut last_s = SQLITE_OK;
+                let last_s: i32;
                 loop {
                     let s = sqlite3changeset_next(it);
                     if s != SQLITE_ROW { last_s = s; break; }

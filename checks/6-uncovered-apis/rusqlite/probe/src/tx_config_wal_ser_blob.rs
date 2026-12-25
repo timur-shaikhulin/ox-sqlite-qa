@@ -1,10 +1,11 @@
 use crate::util::*;
 use rusqlite::blob::ZeroBlob;
 use rusqlite::config::DbConfig;
+use rusqlite::hooks::Wal;
 use rusqlite::limits::Limit;
-use rusqlite::serialize::OwnedData;
+use rusqlite::serialize::Data;
 use rusqlite::wal::CheckpointMode;
-use rusqlite::{Connection, DropBehavior, Error, Result, Savepoint, Transaction, TransactionBehavior, TransactionState};
+use rusqlite::{Connection, DropBehavior, Error, OpenFlags, Result, Savepoint, Transaction, TransactionBehavior, TransactionState};
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::mem::MaybeUninit;
 use std::path::Path;
@@ -108,7 +109,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB);")?;
             let l = log();
             let lcb = l.clone();
-            c.wal_hook(Some(move |w: &mut rusqlite::wal::Wal<'_>, pages: i32| {
+            c.wal_hook(Some(move |w: &mut Wal<'_>, pages: i32| {
                 let name = w.name().to_string_lossy().into_owned();
                 let ck = if pages >= 3 {
                     w.checkpoint_v2(CheckpointMode::PASSIVE).map(|(a, b)| format!("({},{})", a > 0, b >= 0))
@@ -123,7 +124,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let (l1, c1) = c.wal_checkpoint_v2(Some("main"), CheckpointMode::FULL)?;
             c.execute("INSERT INTO t VALUES(3, zeroblob(3000))", [])?;
             let (l2, c2) = c.wal_checkpoint_v2(Some("main"), CheckpointMode::TRUNCATE)?;
-            let (l3, c3) = c.wal_checkpoint_v2(Some("main"), CheckpointMode::NOOP)?;
+            let (l3, c3) = c.wal_checkpoint_v2(Some("main"), CheckpointMode::RESTART)?;
             format!("logs_nonempty={} full=({},{}) trunc=({l2},{c2}) noop=({},{})", !take(&l).is_empty(), l1 >= 0, c1 == l1, l3 >= 0, c3 >= 0)
         }
         "wal_hook_none_and_non_wal" => {
@@ -132,11 +133,11 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
             let l = log();
             let lcb = l.clone();
-            c.wal_hook(Some(move |_: &mut rusqlite::wal::Wal<'_>, pages: i32| {
+            c.wal_hook(Some(move |_: &mut Wal<'_>, pages: i32| {
                 push(&lcb, format!("p={pages}"));
                 Ok(())
             }))?;
-            c.wal_hook(None::<fn(&mut rusqlite::wal::Wal<'_>, i32) -> Result<()>>)?;
+            c.wal_hook(None::<fn(&mut Wal<'_>, i32) -> Result<()>>)?;
             c.execute("INSERT INTO t VALUES(2)", [])?;
             let nonwal = val(c.wal_checkpoint_v2(Some("main"), CheckpointMode::PASSIVE));
             let baddb = val(c.wal_checkpoint_v2(Some("nope"), CheckpointMode::PASSIVE));
@@ -150,12 +151,15 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             drop(data);
 
             let mut c_ro = memory()?;
-            c_ro.deserialize("main", OwnedData::from_vec(bytes.clone()), true)?;
+            c_ro.deserialize_read_exact("main", &mut Cursor::new(bytes.clone()), bytes.len(), true)?;
             let q_ro = text(&c_ro, "SELECT s FROM t WHERE id=1")?;
             let w_ro = val(c_ro.execute("INSERT INTO t VALUES(2,'x')", []));
 
             let mut c_rw = memory()?;
-            c_rw.deserialize("main", OwnedData::from_vec(bytes), false)?;
+            match c1.serialize("main")? {
+                Data::Owned(d) => c_rw.deserialize("main", d, false)?,
+                Data::Shared(d) => c_rw.deserialize_read_exact("main", &mut Cursor::new(d.to_vec()), d.len(), false)?,
+            }
             c_rw.execute("INSERT INTO t VALUES(2,'world')", [])?;
             let cnt_rw = int(&c_rw, "SELECT count(*) FROM t")?;
             format!("q_ro={q_ro} w_ro={w_ro} cnt_rw={cnt_rw}")
@@ -181,7 +185,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
         "serialize_deserialize_errors" => {
             let mut c = memory()?;
             let r_ser_bad = val(c.serialize("nope").map(|d| d.len()));
-            let r_des_empty = val(c.deserialize("main", OwnedData::from_vec(Vec::new()), false));
+            let r_des_empty = val(c.deserialize_bytes("main", STATIC_EMPTY));
             let r_des_bad_schema = val(c.deserialize_bytes("nope", STATIC_EMPTY));
             let mut short_cur = Cursor::new(vec![1u8, 2, 3]);
             let r_read_short = val(c.deserialize_read_exact("main", &mut short_cur, 100, false));
@@ -211,16 +215,17 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let c = memory()?;
             c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB); INSERT INTO t VALUES(1, zeroblob(8));")?;
             let mut blob = c.blob_open(rusqlite::MAIN_DB, "t", "b", 1, false)?;
-            let w1 = blob.write(b"hello")?;
-            let p1 = blob.seek(SeekFrom::Current(-2))?;
-            let w2 = blob.write(b"XYZ")?;
-            let p_end = blob.seek(SeekFrom::End(-3))?;
+            let ioe = |e: std::io::Error| Error::ToSqlConversionFailure(Box::new(e));
+            let w1 = blob.write(b"hello").map_err(ioe)?;
+            let p1 = blob.seek(SeekFrom::Current(-2)).map_err(ioe)?;
+            let w2 = blob.write(b"XYZ").map_err(ioe)?;
+            let p_end = blob.seek(SeekFrom::End(-3)).map_err(ioe)?;
             let mut tail = [0u8; 5];
-            let n_read = blob.read(&mut tail)?;
+            let n_read = blob.read(&mut tail).map_err(ioe)?;
             let r_neg = blob.seek(SeekFrom::Start(0)).and_then(|_| blob.seek(SeekFrom::Current(-1)));
-            blob.seek(SeekFrom::Start(0))?;
+            blob.seek(SeekFrom::Start(0)).map_err(ioe)?;
             let mut all = [0u8; 8];
-            blob.read_exact(&mut all)?;
+            blob.read_exact(&mut all).map_err(ioe)?;
             blob.close()?;
             format!("w=({w1},{w2}) p=({p1},{p_end}) n={n_read}:{} neg={} all={}", hex(&tail[..n_read]), r_neg.is_err(), hex(&all))
         }
@@ -233,6 +238,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let c_rw = Connection::open(&path)?;
             c_rw.execute("ATTACH ':memory:' AS aux", [])?;
             let ts0 = c_rw.transaction_state(None)?;
+            assert_eq!(ts0, TransactionState::None);
             c_rw.execute("BEGIN", [])?;
             let ts_r = {
                 let _ = int(&c_rw, "SELECT count(*) FROM t")?;

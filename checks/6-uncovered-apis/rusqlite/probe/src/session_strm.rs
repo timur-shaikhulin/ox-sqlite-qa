@@ -157,6 +157,7 @@ fn setup_sample() -> Result<(Connection, Changeset, Changeset)> {
     )?;
     let cs = s.changeset()?;
     let ps = s.patchset()?;
+    drop(s);
     Ok((c, cs, ps))
 }
 
@@ -348,18 +349,19 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let mut buf2 = Vec::new();
             s2.changeset_strm(&mut buf2)?;
 
+            let mut cg1 = Changegroup::new()?;
+            cg1.add_stream(&mut ChunkedReader::new(buf1, 1).with_interrupt(3))?;
+            cg1.add_stream(&mut ChunkedReader::new(buf2, 2).with_interrupt(5))?;
             let mut cat_w = ChunkedWriter::new(1);
-            Changeset::concat_strm(
-                &mut ChunkedReader::new(buf1, 1).with_interrupt(3),
-                &mut ChunkedReader::new(buf2, 2).with_interrupt(5),
-                &mut cat_w,
-            )?;
+            cg1.output_strm(&mut cat_w)?;
 
+            let mut cg_inv_in = Changegroup::new()?;
+            cg_inv_in.add_stream(&mut ChunkedReader::new(cat_w.buf.clone(), 1).with_interrupt(4))?;
+            let inv_cs = cg_inv_in.output()?.invert()?;
+            let mut cg_inv_out = Changegroup::new()?;
+            cg_inv_out.add(&inv_cs)?;
             let mut inv_w = ChunkedWriter::new(2);
-            Changeset::invert_strm(
-                &mut ChunkedReader::new(cat_w.buf.clone(), 1).with_interrupt(4),
-                &mut inv_w,
-            )?;
+            cg_inv_out.output_strm(&mut inv_w)?;
 
             let c2 = memory()?;
             c2.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);")?;
@@ -423,15 +425,12 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
 
             let r1 = val(s_err.changeset_strm(&mut ChunkedWriter::new(1).with_fail(0)));
             let r2 = val(s_err.patchset_strm(&mut ChunkedWriter::new(1).with_fail(0)));
-            let r3 = val(Changeset::invert_strm(&mut ChunkedReader::new(buf.clone(), 2).with_fail(4), &mut ChunkedWriter::new(8)));
-            let r4 = val(Changeset::invert_strm(&mut ChunkedReader::new(buf.clone(), 8), &mut ChunkedWriter::new(1).with_fail(0)));
-            let r5 = val(Changeset::concat_strm(&mut ChunkedReader::new(buf.clone(), 2).with_fail(2), &mut ChunkedReader::new(buf.clone(), 4), &mut ChunkedWriter::new(8)));
             let mut cg = Changegroup::new()?;
-            let r6 = val(cg.add_stream(&mut ChunkedReader::new(buf.clone(), 2).with_fail(3)));
+            let r3 = val(cg.add_stream(&mut ChunkedReader::new(buf.clone(), 2).with_fail(3)));
             cg.add_stream(&mut ChunkedReader::new(buf.clone(), 8))?;
-            let r7 = val(cg.output_strm(&mut ChunkedWriter::new(1).with_fail(0)));
-            let r8 = val(c_err.apply_strm(&mut ChunkedReader::new(buf, 2).with_fail(3), None::<fn(&str) -> bool>, |_, _| ConflictAction::SQLITE_CHANGESET_ABORT));
-            format!("r1={r1} r2={r2} r3={r3} r4={r4} r5={r5} r6={r6} r7={r7} r8={r8}")
+            let r4 = val(cg.output_strm(&mut ChunkedWriter::new(1).with_fail(0)));
+            let r5 = val(c_err.apply_strm(&mut ChunkedReader::new(buf, 2).with_fail(3), None::<fn(&str) -> bool>, |_, _| ConflictAction::SQLITE_CHANGESET_ABORT));
+            format!("r1={r1} r2={r2} r3={r3} r4={r4} r5={r5}")
         }
         "sess_apply_abort_rollback" => {
             let c1 = memory()?;

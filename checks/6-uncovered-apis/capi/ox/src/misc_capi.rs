@@ -291,7 +291,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             let bytes1 = l.alloc_bytes(p1, sz1 as usize).to_vec();
             l.sqlite3_free(p1);
 
-            let (p_nc, sz_nc) = l.sqlite3_serialize(db1, Some("main"), SerializeFlags(SQLITE_SERIALIZE_NOCOPY));
+            let (p_nc, sz_nc) = l.sqlite3_serialize(db1, Some("main"), SerializeFlags::SQLITE_SERIALIZE_NOCOPY);
             let nc_eq = match p_nc {
                 Some(p) => l.alloc_bytes(p, sz_nc as usize) == bytes1.as_slice(),
                 None => false,
@@ -305,7 +305,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 Some("main"),
                 Some(&mut buf_ro),
                 bytes1.len() as i64,
-                DeserializeFlags(SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY),
+                DeserializeFlags::SQLITE_DESERIALIZE_FREEONCLOSE | DeserializeFlags::SQLITE_DESERIALIZE_READONLY,
             ).map(|_| 0).unwrap_or_else(|e| e.code);
             let q_ro = fmt_rows(query_strs(l, db_ro, "SELECT id, s FROM t"));
             let w_ro = exec_res(l, db_ro, "INSERT INTO t VALUES(2,'two')").unwrap_err();
@@ -318,7 +318,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 Some("main"),
                 Some(&mut buf_rw),
                 bytes1.len() as i64,
-                DeserializeFlags(SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_RESIZEABLE),
+                DeserializeFlags::SQLITE_DESERIALIZE_FREEONCLOSE | DeserializeFlags::SQLITE_DESERIALIZE_RESIZEABLE,
             ).map(|_| 0).unwrap_or_else(|e| e.code);
             exec_ok(l, db_rw, "WITH RECURSIVE c(i) AS (SELECT 2 UNION ALL SELECT i+1 FROM c WHERE i<200)
                 INSERT INTO t SELECT i, printf('x_%04d_%0200d', i, i) FROM c;");

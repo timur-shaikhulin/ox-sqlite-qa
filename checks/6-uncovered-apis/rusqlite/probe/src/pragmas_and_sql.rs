@@ -1,8 +1,8 @@
 use crate::util::*;
 use fallible_iterator::FallibleIterator;
 use fallible_streaming_iterator::FallibleStreamingIterator;
-use rusqlite::types::{ToSqlOutput, Value, ValueRef};
-use rusqlite::{named_params, params, params_from_iter, Batch, Connection, OpenFlags, PrepFlags, Result};
+use rusqlite::types::{Value, ValueRef};
+use rusqlite::{named_params, params, params_from_iter, Batch, Connection, OpenFlags, PrepFlags, Result, ToSql};
 use std::path::Path;
 
 pub const CASES: &[&str] = &[
@@ -45,9 +45,9 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let v_main = val(c.pragma_query_value(Some("main"), "user_version", one));
             let v_temp = val(c.pragma_query_value(Some("temp"), "user_version", one));
             let v_aux = val(c.pragma_query_value(Some("aux"), "user_version", one));
-            let o_none = val(c.pragma_query_one(None, "user_version", one));
-            let o_empty = val(c.pragma_query_one(None, "table_info(missing_tbl)", one));
-            let o_multi = val(c.pragma_query_one(None, "table_list", one));
+            let o_none = val(c.pragma_query_one::<i64>(None, "user_version"));
+            let o_empty = val(c.pragma_query_one::<i64>(None, "table_info(missing_tbl)"));
+            let o_multi = val(c.pragma_query_one::<i64>(None, "table_list"));
             format!("q={q_rows:?} v=({v_none},{v_main},{v_temp},{v_aux}) one=({o_none},{o_empty},{o_multi})")
         }
         "pragma_with_arg_and_multi_row" => {
@@ -154,8 +154,8 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let mut st = c.prepare("SELECT x FROM t ORDER BY x")?;
             let mut m = st.query([])?.mapped(|r| r.get::<_, i64>(0).map(|v| v * 10));
             let mut mv = Vec::new();
-            while let Some(v) = m.next()? {
-                mv.push(v);
+            while let Some(v) = m.next() {
+                mv.push(v?);
             }
             let mut at = st.query([])?.and_then(|r| -> std::result::Result<i64, MyErr> {
                 let x: i64 = r.get(0)?;
@@ -165,7 +165,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let a2 = format!("{:?}", at.next());
 
             let mut raw = st.query([])?;
-            let has_stmt = raw.as_ref().map(|s| s.column_count()).unwrap_or(-1);
+            let has_stmt = raw.as_ref().map(|s| s.column_count()).unwrap_or(0);
             raw.advance()?;
             let first = raw.get().map(|r| r.get_unwrap::<_, i64>(0));
             raw.advance()?;
@@ -211,17 +211,17 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
                 v3.as_blob_or_null().map(|x| x.map(|s| s.len())),
                 v4.as_blob_or_null().map(|x| x.map(|s| s.len())),
             );
-            let outs = [
-                ToSqlOutput::Borrowed(ValueRef::Text(b"borrowed")),
-                ToSqlOutput::Owned(Value::Integer(99)),
-                ToSqlOutput::ZeroBlob(5),
-            ];
-            let q: (String, i64, Vec<u8>) = c.query_row(
-                "SELECT ?1, ?2, ?3",
-                params_from_iter(outs.iter()),
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            let z = rusqlite::blob::ZeroBlob(5);
+            let n_val = Value::Integer(99);
+            let b_val: &[u8] = b"borrowed";
+            let b_str = "borrowed";
+            let outs: [&dyn ToSql; 4] = [&b_str, &n_val, &z, &b_val];
+            let q: (String, i64, Vec<u8>, Vec<u8>) = c.query_row(
+                "SELECT ?1, ?2, ?3, ?4",
+                params_from_iter(outs),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )?;
-            format!("{checks} q=({},{},{:?})", q.0, q.1, q.2)
+            format!("{checks} q=({},{},{:?},{:?})", q.0, q.1, q.2, q.3)
         }
         "params_macros_and_from_iter" => {
             let c = memory()?;
@@ -277,7 +277,6 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let st = c.prepare("SELECT id AS aliased_id, name, id + 1 FROM t")?;
             let cols: Vec<_> = st
                 .columns()
-                .iter()
                 .map(|col| format!("{}:{:?}", col.name(), col.decl_type()))
                 .collect();
             let meta0 = st.column_metadata(0)?.map(|(db, tb, org, dt, cs, nn, pk, ai)| {

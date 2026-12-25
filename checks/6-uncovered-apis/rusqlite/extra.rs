@@ -16,7 +16,7 @@ fn run(case: &str, _: &Path) -> Result<Option<String>> {
                 val(c.pragma_update(None, "USER_VERSION", 17)),
                 val(c.pragma_query_value(None, "user_version", one)),
                 val(c.pragma_update_and_check(None, "USER_VERSION", 23, one)),
-                val(c.pragma_query_one(Some("temp"), "USER_VERSION", one)),
+                val(c.pragma_query_one(Some("temp"), "USER_VERSION")),
                 val(c.pragma_query_value(None, "nosuch_pragma", one)),
                 val(c.pragma_query_value(None, "", one)),
                 val(c.pragma_query_value(None, "user_version;", one)),
