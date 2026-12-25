@@ -6,7 +6,7 @@
 //!
 //! Children are this program again: `probe child ROLE FILE`.
 use rusqlite::{Connection, OpenFlags, Result};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread::sleep};
@@ -67,6 +67,7 @@ fn how_many(c: &Connection, v: &str) -> String {
 
 fn role(role: &str, db: &str) {
     let mut c = match role {
+        "adds-rows" | "adds-rows-waits" => Connection::open_with_flags_and_vfs(db, OpenFlags::default(), "unix").unwrap(),
         "poll" | "reads-in-turns" | "read" | "two-steps" => read_only(db),
         _ => Connection::open(db).unwrap(),
     };
@@ -98,6 +99,20 @@ fn role(role: &str, db: &str) {
                 let _ = t.commit();
             }
             return;
+        }
+        // reads once (adds-rows: without a busy timeout) and, when it is told
+        // to, commits three rows; it ends with its connection open, as one in a
+        // static
+        "adds-rows" | "adds-rows-waits" => {
+            if role == "adds-rows" { c.busy_timeout(Duration::ZERO).unwrap() }
+            println!("READY");
+            eprintln!("NOTE first read: {}", say(number(&c, "SELECT count(*) FROM t")));
+            println!("READ");
+            std::io::stdin().read_line(&mut String::new()).unwrap();
+            let done: Vec<_> = (1000..1003).map(|i| say(c.execute("INSERT INTO t VALUES (?1, 'new', NULL)", [i]))).collect();
+            println!("three inserts: {}; this program has rows: {}", done.join(", "), say(number(&c, "SELECT count(*) FROM t")));
+            std::io::stdin().read_line(&mut String::new()).unwrap();
+            std::process::exit(0);
         }
         // begins to read, and ends it when it is told to
         "two-steps" => {
@@ -228,6 +243,38 @@ fn main() {
             println!("the other program committed rows: {}; some of them are gone: {}", !committed.is_empty(), lost > 0);
             println!("integrity_check: {}", integrity(&c));
             eprintln!("NOTE committed {} of {i}, gone {lost}", committed.len());
+        }
+        // A database in WAL mode is open in SQLite's shell when this program
+        // opens it with vfs=unix and reads. The shell ends, which removes the
+        // log if it is the last to have the database. Then three commits.
+        "other-closes-wal" | "other-closes-wal-while-waiting" => {
+            fill(db, "a");
+            Connection::open(db).unwrap().pragma_update(None, "journal_mode", "wal").unwrap();
+            let mut other = Command::new(env::var("ORIG_SQLITE3").unwrap()).args(["-batch", db])
+                .stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+            let mut to = other.stdin.take().unwrap();
+            writeln!(to, "SELECT count(*) FROM t;").unwrap();
+            // (its output is in a buffer; the first read makes the -shm)
+            for _ in 0..300 { if there("app.db-shm") { break } sleep(ms(100)) }
+            assert!(there("app.db-shm"));
+            sleep(ms(500));
+            let waits = args[1].ends_with("waiting");
+            let mut c = child(if waits { "adds-rows-waits" } else { "adds-rows" }, db);
+            let mut said = BufReader::new(c.stdout.take().unwrap()).lines().map(|l| l.unwrap());
+            assert_eq!(said.next().unwrap(), "READY");
+            if waits { sleep(ms(1000)) } else { assert_eq!(said.next().unwrap(), "READ") }
+            drop(to);
+            assert!(other.wait().unwrap().success());
+            if waits { assert_eq!(said.next().unwrap(), "READ") }
+            let mut go = c.stdin.take().unwrap();
+            writeln!(go).unwrap();
+            println!("{}", said.next().unwrap());
+            println!("app.db-wal is there: {}", there("app.db-wal"));
+            writeln!(go).unwrap();
+            println!("exit without an error: {}", c.wait().unwrap().success());
+            let c = Connection::open(db).unwrap();
+            println!("then the file has rows: {}, of the new ones {}", say(number(&c, "SELECT count(*) FROM t")), how_many(&c, "new"));
+            println!("integrity_check: {}", integrity(&c));
         }
         // The program ends without an error, its connection is in a static.
         "exit-without-close" => {
