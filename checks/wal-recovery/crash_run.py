@@ -74,26 +74,33 @@ def read(binary, sql, folder):
     return b"rc=%d\n--- out\n%s--- err\n%s" % (p.returncode, p.stdout, p.stderr)
 
 
+# What ox-sqlite's document (docs/ox-rusqlite.md, "Other SQLite programs on Linux") tells who
+# wants to use a killed program's file with another SQLite program, word for word. Since
+# 0.2.27 a folder with the crate's own journal in it is in the place of the journal.
+DOCUMENTED = """
+rmdir app.db-journal
+mv app.db-journal/* app.db-hot && rm -d app.db-journal && mv app.db-hot app.db-journal
+rmdir "$(readlink app.db-journal)" && rm app.db-journal
+"""
+
+
 def as_documented(folder):
-    """What ox-sqlite's documents tell who wants to use a killed program's files with another
-    SQLite program: the crate's own journal gets the journal's name, else the link is deleted."""
-    for link in [p for p in folder.glob("*-journal") if p.is_symlink()]:
-        link.unlink()
-        own = link.with_name(link.name + "-ox")
-        if own.exists():
-            own.rename(link)
+    """Each of the three does nothing where it does not fit, so their exit codes say nothing."""
+    subprocess.run(["sh", "-c", DOCUMENTED.replace("app.db", "test.db")], cwd=folder,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def one(shells, writer, reader, sql, after):
+def one(shells, writer, reader, sql, after, without_journal=False):
     with tempfile.TemporaryDirectory() as tmp:
         first, second = pathlib.Path(tmp) / "w", pathlib.Path(tmp) / "r"
         first.mkdir()
         werr = write(shells[writer], sql, first)
-        # (links as links: since 0.2.23 ox-sqlite keeps other programs from a
-        # database by one in the place of its journal, which leads to a folder)
+        # (links as links: a kill can leave one in the place of the journal)
         shutil.copytree(first, second, symlinks=True)
         if reader != "ox":
             as_documented(second)
+        if without_journal:
+            (second / "test.db-journal").unlink(missing_ok=True)
         return b"--- writer\n" + werr + b"--- reader\n" + read(shells[reader], after, second)
 
 
@@ -110,6 +117,14 @@ def main(argv):
         if one(shells, "orig", "orig", sql, after) != expected:
             rows.append(("FLAKY", name, "orig-orig", ""))
             continue
+        # Two controls: the writer was killed after its last line, and a scenario about a journal
+        # that has to be rolled back really leaves one (without it the original reads something else).
+        if not expected.startswith(b"--- writer\nkilled\n"):
+            rows.append(("ERROR", name, "orig-orig", "the writer did not get to its end"))
+            continue
+        if name.startswith("hot-journal") and one(shells, "orig", "orig", sql, after, True) == expected:
+            rows.append(("ERROR", name, "orig-orig", "the journal is not needed"))
+            continue
         for writer, reader in (("orig", "ox"), ("ox", "orig"), ("ox", "ox")):
             got = one(shells, writer, reader, sql, after)
             if got == expected:
@@ -122,11 +137,12 @@ def main(argv):
     with open(results / "crash.tsv", "w") as f:
         for r in rows:
             f.write("\t".join(r) + "\n")
-    print("crash recovery: %d scenarios, %s" % (len(names), {s: sum(r[0] == s for r in rows) for s in ("SAME", "DIFF", "FLAKY")}))
+    print("crash recovery: %d scenarios, %s" % (len(names), {s: sum(r[0] == s for r in rows) for s in ("SAME", "DIFF", "FLAKY", "ERROR")}))
     for r in rows:
         if r[0] != "SAME":
             print("\t".join(r))
+    return 1 if any(r[0] != "SAME" for r in rows) else 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

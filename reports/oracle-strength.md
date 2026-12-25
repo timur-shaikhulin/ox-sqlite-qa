@@ -34,7 +34,7 @@ What still gets past the standard suite:
 - 6315 (`fts5IndexMergeLevel`): a merge drops the delete marker of a row that an older level still holds, so the deleted row is found again.
 - 4005 and 4007 (printf): the suite never executes their lines.
 
-Each of the four has a scenario of its own in `corpus/mutants/`, which runs with the suite. As before, that says that these bugs are seen, not that others like them would be.
+Each of the four has a scenario of its own in `corpus/mutants/`, which runs with the suite and catches it (6312 and 6315: run 51779326090). As before, that says that these bugs are seen, not that others like them would be.
 
 The figures of the other areas below are from the first measurement and an older version of ox-sqlite.
 
