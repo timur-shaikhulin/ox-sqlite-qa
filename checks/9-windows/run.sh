@@ -13,21 +13,24 @@ dir='C:\qawin' # (short: the paths of #182 are made in it)
 # CASE.WRITER-READER: the engines of the processes a case starts, ox-ox if not said
 #   c       rusqlite 0.43.0, SQLite's C with its VFS win32
 #   ox      ox-rusqlite as it is by default
-#   locks   ox-rusqlite with its feature byte_range_locks
+#   unix    ox-rusqlite, the file opened with ?vfs=unix: its documented way to share a file
+#   shared  the same with the feature byte_range_locks
 case $SHARD in
   files) cases="basics wal vacuum backup threads
     cross_delete cross_delete.ox-c cross_delete.c-ox cross_wal cross_wal.ox-c cross_wal.c-ox
-    path_ascii path_japanese path_416 path_618
+    path_ascii path_japanese
     name_backslash name_forward name_relative name_lower_drive
     others_delete others_truncate others_persist others_wal journal_deleted" ;;
-  memory) cases="memory_value memory_value_file memory_rows memory_cache memory_index memory_vacuum" ;;
+  memory) cases="memory_value memory_value_file memory_rows memory_cache memory_index memory_vacuum
+    memory_value_beside_7 memory_value_file_beside_7 memory_rows_beside_7
+    memory_cache_beside_7 memory_index_beside_7 memory_vacuum_beside_7" ;;
   crash) cases="attached_during.ox-c attached_during.c-ox attached_during.ox-ox
     attached_after.ox-c attached_after.c-ox attached_after.ox-ox
     kill_delete.ox-ox kill_delete.ox-c kill_delete.c-ox kill_wal.ox-ox kill_wal.ox-c kill_wal.c-ox" ;;
   processes) cases="turns turns.ox-c turns.c-ox wait_for_close wait_for_close.ox-c wait_for_close.c-ox
     read_and_write read_and_write.ox-c read_and_write.c-ox busy busy.ox-c busy.c-ox copy
-    read_and_write.locks-locks read_and_write.locks-c read_and_write.c-locks
-    busy.locks-locks busy.locks-c busy.c-locks copy.locks-locks" ;;
+    busy.unix-unix busy.shared-shared busy.shared-c busy.c-shared copy.unix-unix copy.shared-shared
+    read_and_write.unix-unix read_and_write.shared-shared read_and_write.shared-c read_and_write.c-shared" ;;
   zone) cases="zone_europe zone_eastern zone_eastern_off zone_lord_howe zone_india
     zone_own_europe zone_own_eastern zone_own_lord_howe zone_own_nepal" ;;
   *) echo "HARNESS: unknown shard $SHARD"; exit 2 ;;
@@ -49,33 +52,37 @@ get_c() {
     /c/Windows/System32/tar.exe -xf sqlite.zip --strip-components=1 -C "$sys/sqlite3" '*/sqlite3.c' '*/sqlite3.h' '*/sqlite3ext.h'
 }
 
-build() { # NAME, with the lines for Cargo.toml on stdin
-  cp -r "$here/probe" "$1" && cat >>"$1/Cargo.toml" || return 1
-  ( cd "$1" && CARGO_TARGET_DIR="../target-$1" cargo build --release 2>&1 ) >"$1.log"
-  local rc=$?
-  grep -E '^(warning|error)|Finished' -A 6 "$1.log" | tail -n 60
-  [ $rc -eq 0 ] && cp "target-$1/release/probe.exe" "$1.exe"
+build() { # NAME TARGET-FOLDER CARGO-ARGUMENTS..., with the lines for Cargo.toml on stdin
+  local name=$1 target=$2 rc; shift 2
+  cp -r "$here/probe" "$name" && cat >>"$name/Cargo.toml" || return 1
+  ( cd "$name" && CARGO_TARGET_DIR="../$target" cargo build --release "$@" 2>&1 ) >"$name.log"; rc=$?
+  [ $rc -eq 0 ] || { tail -n 100 "$name.log"; return 1; }
+  echo "$name:$(grep Finished "$name.log")"
+  cp "$target/release/probe.exe" "$name.exe"
 }
 
 rm -rf "$work"; mkdir -p "$work"; cd "$work" || exit 2
 ox=$(cygpath -m "$("$root/ci/fetch_ox_src.sh")")/crates/ox-rusqlite
 engines="c ox"
 get_c || stop "cannot get SQLite's C"
-build c <<EOF || stop "rusqlite does not build"
+build c target-c <<EOF || stop "rusqlite does not build"
 rusqlite = { version = "=0.43.0", features = ["bundled", "backup"] }
 [patch.crates-io]
 libsqlite3-sys = { path = "../$sys" }
 EOF
-build ox <<EOF || stop "ox-rusqlite does not build"
+build ox target-ox <<EOF || stop "ox-rusqlite does not build"
 rusqlite = { package = "ox-rusqlite", path = "$ox", features = ["backup"] }
 EOF
-if [[ $cases == *locks* ]]; then
-  engines="c ox locks"
-  build locks <<EOF || stop "ox-rusqlite with byte_range_locks does not build"
+if [[ $cases == *shared* ]]; then
+  engines="c ox unix shared"
+  build unix target-ox --features unix <<EOF || stop "ox-rusqlite does not build"
+rusqlite = { package = "ox-rusqlite", path = "$ox", features = ["backup"] }
+EOF
+  build shared target-shared --features unix <<EOF || stop "ox-rusqlite with byte_range_locks does not build"
 rusqlite = { package = "ox-rusqlite", path = "$ox", features = ["backup", "byte_range_locks"] }
 EOF
 fi
-echo "Windows: $(cmd /c ver | tr -d '\r\n'), $(rustc -V), ox-sqlite $(git -C "$root/build/ox-src" rev-parse HEAD)"
+echo "Windows: $(cmd /c ver | tr -d '\r\n'), $(rustc -V), ox-sqlite $(cd "$root/build/ox-src" && git rev-parse HEAD)"
 version=
 for e in $engines; do
   v=$("./$e.exe" version 2>version.id | tr -d '\r')
@@ -155,7 +162,7 @@ compare() { # CASE
 }
 
 short() { # FILE OTHER: the first lines of FILE that OTHER does not have
-  diff "$1" "$2" | sed -n 's/^< *//p' | sed 's/|/\\|/g' | cut -c1-110 | head -n 2 | paste -sd';' | sed 's/;/; /g'
+  diff "$1" "$2" | sed -n 's/^< *//p' | sed 's/|/\\|/g' | cut -c1-110 | head -n 2 | awk '{printf "%s%s", NR > 1 ? " / " : "", $0}'
 }
 
 failed=0

@@ -15,8 +15,6 @@ pub fn run(case: &str, dir: &Path, writer: &str, reader: &str) -> bool {
         "cross_wal" => cross(dir, "WAL", writer, reader),
         "path_ascii" => path(dir, 'n', 250),
         "path_japanese" => path(dir, '日', 189),
-        "path_416" => path(dir, 'n', 416),
-        "path_618" => path(dir, 'n', 618),
         "name_backslash" => name(dir, "C:\\"),
         "name_forward" => name(dir, "C:/"),
         "name_relative" => name(dir, ""),

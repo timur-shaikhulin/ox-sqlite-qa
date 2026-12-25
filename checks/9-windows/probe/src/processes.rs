@@ -53,10 +53,15 @@ impl Other {
 
 /// The other process: `timeout MS`, `write N`, `read N`, or one SQL statement
 pub fn serve(file: &str) {
-    let c = Connection::open(file).unwrap_or_else(|e| {
-        println!("open: {}", why(e));
-        std::process::exit(1)
-    });
+    let shared = format!("file:{}?vfs=unix", file.replace('\\', "/"));
+    let c = match Connection::open(if cfg!(feature = "unix") { &shared } else { file }) {
+        Ok(c) => c,
+        Err(e) => {
+            let answer = format!("open: {}", why(e));
+            return stdin().lines().for_each(|_| println!("{answer}"));
+        }
+    };
+    c.busy_timeout(Duration::from_secs(1)).unwrap();
     for line in stdin().lines() {
         let line = line.unwrap();
         let answer = match line.split_once(' ') {
@@ -92,7 +97,7 @@ fn read(c: &Connection, n: i64) -> String {
         if t != u || t < last {
             return format!("WRONG: {t} rows and {u}, before that {last}");
         }
-        if start.elapsed().as_secs() > 60 {
+        if start.elapsed().as_secs() > 30 {
             return "WRONG: never saw the last row".into();
         }
         last = t;
@@ -120,7 +125,7 @@ pub fn run(case: &str, dir: &Path, writer: &str, reader: &str) -> bool {
         "wait_for_close" => {
             println!("a: {}, {}", a.ask("CREATE TABLE t(i)"), a.ask("BEGIN IMMEDIATE"));
             let mut b = Other::start(reader, &file);
-            println!("b waits at most 20 s: {}", b.ask("timeout 20000"));
+            println!("b waits at most 8 s: {}", b.ask("timeout 8000"));
             b.tell("INSERT INTO t VALUES (2)");
             std::thread::sleep(Duration::from_millis(700));
             println!("a commits: {}, {}", a.ask("INSERT INTO t VALUES (1)"), a.ask("COMMIT"));
@@ -133,7 +138,6 @@ pub fn run(case: &str, dir: &Path, writer: &str, reader: &str) -> bool {
             println!("a makes it: {}, {}, {}", a.ask("PRAGMA journal_mode=WAL"), a.ask("CREATE TABLE t(i)"), a.ask("CREATE TABLE u(i)"));
             let mut readers = [Other::start(reader, &file), Other::start(reader, &file)];
             for r in &mut readers {
-                r.must("timeout 1000");
                 println!("a reader begins: {}", r.ask("SELECT count(*) FROM t"));
                 r.tell("read 500");
             }
@@ -159,7 +163,7 @@ pub fn run(case: &str, dir: &Path, writer: &str, reader: &str) -> bool {
             let start = Instant::now();
             println!("b writes: {}", b.ask("INSERT INTO t VALUES (4)"));
             println!("it waited: {}", if start.elapsed().as_millis() >= 490 { "yes" } else { "no" });
-            println!("b waits 20 s: {}", b.ask("timeout 20000"));
+            println!("b waits 8 s: {}", b.ask("timeout 8000"));
             b.tell("INSERT INTO t VALUES (4)");
             std::thread::sleep(Duration::from_millis(500));
             println!("a commits and stays: {}", a.ask("COMMIT"));
@@ -171,8 +175,11 @@ pub fn run(case: &str, dir: &Path, writer: &str, reader: &str) -> bool {
         // copying a file that is open, as a backup program does
         "copy" => {
             println!("a makes it: {}, {}", a.ask("CREATE TABLE t(i)"), a.ask("INSERT INTO t VALUES (1)"));
-            println!("copy: {}", io(fs::copy(&file, dir.join("b.db"))));
-            println!("the copy: {}", Connection::open(dir.join("b.db")).map_or_else(why, |c| sql(&c, "SELECT count(*) FROM t")));
+            let copied = io(fs::copy(&file, dir.join("b.db")));
+            println!("copy: {copied}");
+            if copied == "ok" {
+                println!("rows in it: {}", Connection::open(dir.join("b.db")).map_or_else(why, |c| sql(&c, "SELECT count(*) FROM t")));
+            }
             a.end();
         }
         _ => {

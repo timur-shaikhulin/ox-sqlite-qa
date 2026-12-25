@@ -1,31 +1,31 @@
-memory_value	177	fixed	-	-
-memory_value_file	177	fixed	-	-
-memory_rows	177	fixed	-	-
-memory_cache	177	fixed	-	-
-memory_index	177	fixed	-	-
-memory_vacuum	177	open	-	out of memory
-attached_during.ox-c	180	open	-	disk I/O error
-attached_during.c-ox	180	fixed	-	-
-attached_during.ox-ox	180	fixed	-	-
-attached_after.ox-c	180	open	-	disk I/O error
-attached_after.c-ox	180	fixed	-	-
-attached_after.ox-ox	180	fixed	-	-
-path_japanese	182	open	-	unable to open
-name_backslash	183	open	-	database_list: .*/C:/
-name_forward	183	open	-	database_list: .*/C:/
-name_relative	183	open	-	database_list: .*/C:/
-name_lower_drive	183	open	-	database_list: .*/C:/
-others_delete	184	open	-	readonly|: ok
-others_truncate	184	open	-	readonly|: ok
-others_persist	184	open	-	readonly|: ok
-others_wal	184	open	-	readonly|: ok
-journal_deleted	184	accepted	-	disk I/O error|: ok
-zone_europe	185	fixed	-	-
-zone_eastern	185	fixed	-	-
-zone_eastern_off	185	fixed	-	-
-zone_lord_howe	185	fixed	-	-
-zone_india	185	fixed	-	-
-zone_own_europe	185	open	-	local time unavailable
-zone_own_eastern	185	open	-	local time unavailable
-zone_own_lord_howe	185	open	-	local time unavailable
-zone_own_nepal	185	open	-	local time unavailable
+memory_value	177	fixed	in 0.2.25	-
+memory_value_file	177	fixed	in 0.2.25	-
+memory_rows	177	fixed	in 0.2.25	-
+memory_cache	177	fixed	in 0.2.25	-
+memory_index	177	fixed	in 0.2.25	-
+memory_vacuum	177	open	with temp_store=memory	out of memory
+attached_during.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses	^WRONG in some files: error 3338 \(disk I/O error\); after the writer has opened them: right$
+attached_during.c-ox	180	fixed	never differed on a real Windows	-
+attached_during.ox-ox	180	fixed	never differed on a real Windows	-
+attached_after.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses	^WRONG in some files: error 3338 \(disk I/O error\); after the writer has opened them: right$
+attached_after.c-ox	180	fixed	never differed on a real Windows	-
+attached_after.ox-ox	180	fixed	never differed on a real Windows	-
+path_japanese	182	open	the engine's limit of 512 bytes for a path	^open: error 14 \(unable to open database file: PATH\)$
+name_backslash	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
+name_forward	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
+name_relative	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
+name_lower_drive	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
+others_delete	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
+others_truncate	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
+others_persist	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
+others_wal	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
+journal_deleted	184	accepted	the engine deletes its journal itself while others may have it open, so it has to stay deletable	^delete its journal: ok$|^COMMIT: error 5898 \(disk I/O error\)$
+zone_europe	185	fixed	zones with a name were right already in 0.2.27	-
+zone_eastern	185	fixed	zones with a name were right already in 0.2.27	-
+zone_eastern_off	185	fixed	zones with a name were right already in 0.2.27	-
+zone_lord_howe	185	fixed	zones with a name were right already in 0.2.27	-
+zone_india	185	fixed	zones with a name were right already in 0.2.27	-
+zone_own_europe	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
+zone_own_eastern	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
+zone_own_lord_howe	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
+zone_own_nepal	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$

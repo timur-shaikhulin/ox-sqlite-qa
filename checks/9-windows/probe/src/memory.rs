@@ -1,5 +1,6 @@
 //! #177: statements that need much memory in one call. Each case is a process of its own; what fails
-//! is tried again on the same connection.
+//! is tried again on the same connection. CASE_beside_7: with 7 other databases open, since ox-sqlite
+//! gives a database on Windows less memory to begin with, the more there are.
 use crate::{did, processes::Other, sql};
 use rusqlite::Connection;
 use std::path::Path;
@@ -7,7 +8,9 @@ use std::path::Path;
 pub fn run(case: &str, dir: &Path, writer: &str) -> bool {
     let file = dir.join("a.db");
     let memory = || Connection::open_in_memory().unwrap();
-    match case {
+    let (statement, others) = case.strip_suffix("_beside_7").map_or((case, 0), |s| (s, 7));
+    let _others: Vec<_> = (0..others).map(|_| memory()).collect();
+    match statement {
         "memory_value" => twice(&memory(), "INSERT INTO t SELECT randomblob(40000000)"),
         "memory_value_file" => twice(&Connection::open(&file).unwrap(), "INSERT INTO t SELECT randomblob(40000000)"),
         "memory_rows" => twice(
