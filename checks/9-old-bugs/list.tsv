@@ -19,7 +19,7 @@ s01	checks/6-file-locking/repro/writer-beside-readers.sh	234	accepted	writer-bes
 s01	checks/6-file-locking/repro/writer-loses-commits.sh	237	fixed
 s02	checks/6-database-copies/repro/backup-of-2-gib-out-of-memory.sh	249	open
 s02	checks/6-database-copies/repro/empty-source-loses-page-size.sh	250	open
-s02	checks/6-variant-hunt-2/repro/localtime-slow-without-etc-localtime.sh	54	fixed-slow
+s02	checks/6-variant-hunt-2/repro/localtime-slow-without-etc-localtime.sh	54	fixed-slow	5
 s02	checks/6-variant-hunt-2/repro/localtime-tz-file-path-is-utc.sh	55	fixed
 s02	checks/6-variant-hunt-2/repro/localtime-tz-summer-time-without-dates-is-utc.sh	53	fixed
 s02	checks/8-real-projects/repro/name-to-owned.sh	215	open
@@ -126,7 +126,7 @@ s09	checks/6-variant-hunt-5/repro/api-drop-behavior-panic.sh	196	fixed
 s09	checks/6-variant-hunt-5/repro/api-extra-check-pragma-case.sh	201	fixed
 s09	checks/6-variant-hunt-5/repro/api-function-arguments-copied.sh	193	open
 s09	checks/6-variant-hunt-5/repro/api-older-than-rusqlite-044.sh	195	open
-s09	checks/6-variant-hunt-5/repro/api-prepare-cached-slow.sh	198	fixed-slow
+s09	checks/6-variant-hunt-5/repro/api-prepare-cached-slow.sh	198	fixed-slow	5
 s09	checks/6-variant-hunt-5/repro/api-rarray-copied.sh	202	open
 s09	checks/6-variant-hunt-5/repro/api-vtab-error-texts.sh	197	open
 s09	checks/6-variant-hunt-5/repro/api-vtab-index-text.sh	204	open

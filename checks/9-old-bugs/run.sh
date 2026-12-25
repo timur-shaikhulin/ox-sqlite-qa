@@ -51,7 +51,7 @@ alone() { # SCRIPT -> writes a table of one line
 slowdown() { # LOG
   local c o x r max=0
   while IFS=$'\t' read -r _ c o x; do
-    if [[ $x =~ \;\ ratio\ ([0-9.]+)x,\ ([0-9.]+)x$ ]]; then # (checks/6-variant-hunt-2/speed)
+    if [[ $x =~ \;\ ratio\ ([0-9.]+)x,\ ([0-9.]+)x$ ]]; then # (checks/6-variant-hunt-2)
       [ "${o%%; n=*}" = "${x%%; n=*}" ] || return
       r=$(printf '%s\n' "${BASH_REMATCH[@]:1}" | sort -g | tail -n 1)
     else # (checks/6-variant-hunt-5/api)
@@ -105,7 +105,8 @@ report() { # RESULT SCRIPT ISSUES STATE UNIT_DIR
   case "$1" in "IS BACK"*|BROKEN*|UNSTEADY) failed=1; echo "::error::$1: ox-sqlite#$3, $2" ;; esac
   echo "RESULT: $1 (issue $3, $4): $2"
   [ "$1" = ok ] && [ "$4" != fixed-slow ] && return
-  grep -v '^SAME' "$work/lines" | cut -c1-600 | head -n 20
+  # (for a time, also what is within the limit)
+  { if [ "$4" = fixed-slow ]; then cat "$work/lines"; else grep -v '^SAME' "$work/lines"; fi; } | cut -c1-600 | head -n 20
   # the times that the program measured for these cases
   local c; while IFS= read -r c; do grep -hE "^(TIME )?$c: .*original" "$5/log" | cut -c1-300; done < <(cut -f2 "$work/lines" | grep '^time_' | sort -u)
   # what the program of a script of its own printed
