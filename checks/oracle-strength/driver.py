@@ -8,7 +8,8 @@ per mutant with QA_MUTANT=ID. A mutant is caught by an oracle when that oracle r
 something it did not report in either of two runs with no mutant active, the mutated
 line was executed in that run, and a second run of the mutant reports something new too.
 
-stage.json: "mutants" ("all" or ids; or "shards", the ids of each line of SHARDS), "tiers" (the existing oracles, in order; they never
+stage.json: "mutants" ("all" or ids; or "shards", {name: ids}, with the names as the lines
+of a file SHARDS: one runner each), "tiers" (the existing oracles, in order; they never
 see the scenarios this check added), "only" ({tier: ids} to limit a tier), "kill" (true:
 also try the new scenarios in candidates/, corpus/mutants/ and checks/wal-recovery/ on
 every mutant, whatever the oracles did), "deadline_s".
