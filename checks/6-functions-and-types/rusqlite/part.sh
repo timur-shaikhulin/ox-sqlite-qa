@@ -125,7 +125,8 @@ main_cases="control_version
   win_running_and_sliding_rows win_empty_start_and_end_frames
   win_groups_frame win_range_frame
   win_exclude_current_and_group win_exclude_ties_and_no_others
-  win_partitions_filter_empty win_variadic_and_subtype
+  win_partitions_filter_empty win_empty_partition_and_filter
+  win_variadic_zero win_variadic_one_two win_subtype_direct win_subtype_nested
   win_error_init_and_step win_error_value_and_inverse win_error_finalize
   win_early_drop_and_limit
   coll_basic_and_replace coll_utf8_and_nul

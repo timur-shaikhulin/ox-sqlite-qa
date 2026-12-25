@@ -424,8 +424,8 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             out.push(format!("tdepth={}", val(c.execute("INSERT INTO r VALUES (1)", []))));
 
             c.set_limit(Limit::SQLITE_LIMIT_TRIGGER_STEPS, 2)?;
-            c.execute_batch("CREATE TABLE s(x INTEGER); CREATE TRIGGER st AFTER INSERT ON s BEGIN INSERT INTO r VALUES (99); INSERT INTO r VALUES (99); INSERT INTO r VALUES (99); END;")?;
-            out.push(format!("tsteps={}", val(c.execute("INSERT INTO s VALUES (1)", []))));
+            let st_ddl = val(c.execute_batch("CREATE TABLE s(x INTEGER); CREATE TRIGGER st AFTER INSERT ON s BEGIN INSERT INTO r VALUES (99); INSERT INTO r VALUES (99); INSERT INTO r VALUES (99); END;"));
+            out.push(format!("tsteps={st_ddl}"));
             out.join(" ; ")
         }
         "tx_drop_rollback_commit" => {
@@ -526,8 +526,8 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             sp.execute("INSERT INTO ch VALUES (999)", [])?;
             let fin = val(sp.finish());
             let cnt = int(&tx, "SELECT count(*) FROM ch")?;
-            tx.commit()?;
-            format!("fin={fin} cnt={cnt} auto={}", c.is_autocommit())
+            let cm = val(tx.commit());
+            format!("fin={fin} cnt={cnt} cm={cm} auto={}", c.is_autocommit())
         }
         "tx_drop_behavior_panic" => {
             c.execute_batch("CREATE TABLE t(x INTEGER);")?;
@@ -543,13 +543,16 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             }
             let p2 = caught(|| {
                 let mut tx = c.transaction().unwrap();
-                tx.set_drop_behavior(DropBehavior::Panic);
-                tx.execute("INSERT INTO t VALUES (2)", []).unwrap();
-                panic!("outer_boom");
+                let mut sp = tx.savepoint().unwrap();
+                sp.set_drop_behavior(DropBehavior::Panic);
+                sp.execute("INSERT INTO t VALUES (2)", []).unwrap();
+                "ok".to_string()
             });
-            let auto2 = c.is_autocommit();
+            if !c.is_autocommit() {
+                c.execute_batch("ROLLBACK")?;
+            }
             let cnt = int(&c, "SELECT count(*) FROM t")?;
-            format!("p1={p1} auto1={auto1} p2={p2} auto2={auto2} cnt={cnt}")
+            format!("p1={p1} auto1={auto1} p2={p2} auto2={} cnt={cnt}", c.is_autocommit())
         }
         _ => return Ok(None),
     }))

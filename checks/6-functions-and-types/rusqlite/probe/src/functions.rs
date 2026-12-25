@@ -749,14 +749,49 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             let b = query_all(&c, "SELECT tw(x) OVER () FROM t WHERE x > 999");
             format!("parts={a} ; empty={b} ; {}", take(&l))
         }
-        "win_variadic_and_subtype" => {
+        "win_empty_partition_and_filter" => {
+            let l = log();
+            c.execute_batch("CREATE TABLE t(p INTEGER, id INTEGER, x INTEGER); INSERT INTO t VALUES (1,1,10),(2,1,20),(2,2,30);")?;
+            c.create_window_function("tw", 1, UTF8, WinAgg(TraceAgg::new(&l, FailAt::None)))?;
+            let a = query_all(&c, "SELECT p, id, tw(x) OVER (PARTITION BY p ORDER BY id ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING) FROM t ORDER BY p, id");
+            let la = take(&l);
+            let b = query_all(&c, "SELECT id, tw(x) FILTER (WHERE x > 100) OVER (ORDER BY id) FROM t WHERE p = 2 ORDER BY id");
+            let lb = take(&l);
+            let d = query_all(&c, "SELECT tw(x) OVER () FROM t WHERE x > 999");
+            let ld = take(&l);
+            format!("part={a} {la} ; flt={b} {lb} ; empty={d} {ld}")
+        }
+        "win_variadic_zero" => {
+            let l = log();
+            c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER); INSERT INTO t VALUES (1,10),(2,20);")?;
+            c.create_window_function("tw", -1, UTF8, WinAgg(TraceAgg::new(&l, FailAt::None)))?;
+            let a = query_all(&c, "SELECT id, tw() OVER (ORDER BY id) FROM t");
+            format!("{a} ; {}", take(&l))
+        }
+        "win_variadic_one_two" => {
+            let l = log();
+            c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER); INSERT INTO t VALUES (1,10),(2,20);")?;
+            c.create_window_function("tw", -1, UTF8, WinAgg(TraceAgg::new(&l, FailAt::None)))?;
+            let a = query_all(&c, "SELECT id, tw(x) OVER (ORDER BY id), tw(x, 1) OVER (ORDER BY id) FROM t");
+            format!("{a} ; {}", take(&l))
+        }
+        "win_subtype_direct" => {
             let l = log();
             let mut ta = TraceAgg::new(&l, FailAt::None);
             ta.subtype = Some(77);
             c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER); INSERT INTO t VALUES (1,10),(2,20);")?;
-            c.create_window_function("tw", -1, SUB, WinAgg(ta))?;
+            c.create_window_function("tw", 1, SUB, WinAgg(ta))?;
+            let a = query_all(&c, "SELECT id, tw(x) OVER (ORDER BY id) FROM t");
+            format!("{a} ; {}", take(&l))
+        }
+        "win_subtype_nested" => {
+            let l = log();
+            let mut ta = TraceAgg::new(&l, FailAt::None);
+            ta.subtype = Some(77);
+            c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER); INSERT INTO t VALUES (1,10),(2,20);")?;
+            c.create_window_function("tw", 1, SUB, WinAgg(ta))?;
             c.create_scalar_function("gs", 1, SUB, |ctx| Ok(ctx.get_subtype(0) as i64))?;
-            let a = query_all(&c, "SELECT id, tw() OVER (ORDER BY id), tw(x) OVER (ORDER BY id), tw(x, 1) OVER (ORDER BY id), gs(tw(x) OVER (ORDER BY id)) FROM t");
+            let a = query_all(&c, "SELECT id, gs(tw(x) OVER (ORDER BY id)) FROM t");
             format!("{a} ; {}", take(&l))
         }
         "win_error_init_and_step" => {

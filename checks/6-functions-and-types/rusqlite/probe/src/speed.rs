@@ -40,7 +40,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             })?;
             c.execute_batch(
                 "CREATE TABLE nums(x INTEGER);
-                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 200000)
+                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 1200000)
                  INSERT INTO nums SELECT n FROM cnt;",
             )?;
             let mut s = c.prepare("SELECT sum(add1(x)) FROM nums")?;
@@ -54,7 +54,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             c.create_window_function("wsum", 1, UTF8, WinSum)?;
             c.execute_batch(
                 "CREATE TABLE nums(id INTEGER PRIMARY KEY, x INTEGER);
-                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 100000)
+                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 150000)
                  INSERT INTO nums SELECT n, n % 97 FROM cnt;",
             )?;
             let mut s = c.prepare(
@@ -70,8 +70,8 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             c.create_collation("rust_rev", |a, b| b.cmp(a))?;
             c.execute_batch(
                 "CREATE TABLE words(s TEXT);
-                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 50000)
-                 INSERT INTO words SELECT printf('w%06d', (n * 7919) % 50000) FROM cnt;",
+                 WITH RECURSIVE cnt(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM cnt WHERE n < 150000)
+                 INSERT INTO words SELECT printf('w%06d', (n * 7919) % 150000) FROM cnt;",
             )?;
             let mut s = c.prepare("SELECT count(*) FROM (SELECT s FROM words ORDER BY s COLLATE rust_rev)")?;
             let t0 = Instant::now();
@@ -88,7 +88,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             )?;
             let t0 = Instant::now();
             let mut acc = 0i64;
-            for i in 0..50_000i64 {
+            for i in 0..200_000i64 {
                 let mut s = c.prepare_cached("SELECT v FROM kv WHERE k = ?1")?;
                 acc += s.query_row([i % 100], |r| r.get::<_, i64>(0))?;
             }
