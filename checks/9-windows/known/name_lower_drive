@@ -1,5 +1,0 @@
-opened as: c:\qawin\a.db
-path(): c:\qawin\a.db
-fs::metadata(path()): ok
-database_list: 0|main|/c:/qawin/a.db, fs::metadata: error 123
-database_list: 2|other|/C:/qawin/c:\qawin\b.db, fs::metadata: error 123

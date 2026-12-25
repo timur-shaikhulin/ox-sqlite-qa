@@ -10,31 +10,31 @@ memory_rows_beside_7	177	accepted	README: "a single call there cannot use more t
 memory_cache_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
 memory_index_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
 memory_vacuum_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
-attached_during.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses
+attached_during.ox-c	180	fixed	fixed in 0.2.30; before, the super-journal's name began with /C:/
 attached_during.c-ox	180	fixed	never differed on a real Windows
 attached_during.ox-ox	180	fixed	never differed on a real Windows
-attached_after.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses
+attached_after.ox-c	180	fixed	fixed in 0.2.30; before, the super-journal's name began with /C:/
 attached_after.c-ox	180	fixed	never differed on a real Windows
 attached_after.ox-ox	180	fixed	never differed on a real Windows
 path_japanese_537	182	open	the engine's limit of 512 bytes for a path
-name_backslash	183	open	PRAGMA database_list gives the engine's own name
-name_forward	183	open	PRAGMA database_list gives the engine's own name
-name_relative	183	open	PRAGMA database_list gives the engine's own name
-name_lower_drive	183	open	PRAGMA database_list gives the engine's own name
-others_delete	184	open	files are opened with FILE_SHARE_DELETE
-others_truncate	184	open	files are opened with FILE_SHARE_DELETE
-others_persist	184	open	files are opened with FILE_SHARE_DELETE
-others_wal	184	open	files are opened with FILE_SHARE_DELETE
+name_backslash	183	fixed	fixed in 0.2.30; before, it gave the engine's own name
+name_forward	183	fixed	fixed in 0.2.30; before, it gave the engine's own name
+name_relative	183	fixed	fixed in 0.2.30; before, it gave the engine's own name
+name_lower_drive	183	fixed	fixed in 0.2.30; before, it gave the engine's own name
+others_delete	184	fixed	fixed in 0.2.30; before, files were opened with FILE_SHARE_DELETE
+others_truncate	184	fixed	fixed in 0.2.30; before, files were opened with FILE_SHARE_DELETE
+others_persist	184	fixed	fixed in 0.2.30; before, files were opened with FILE_SHARE_DELETE
+others_wal	184	fixed	fixed in 0.2.30; before, files were opened with FILE_SHARE_DELETE
 journal_deleted	184	accepted	the engine deletes its journal itself while others may have it open, so it has to stay deletable
 zone_europe	185	fixed	zones with a name were right already in 0.2.27
 zone_eastern	185	fixed	zones with a name were right already in 0.2.27
 zone_eastern_off	185	fixed	zones with a name were right already in 0.2.27
 zone_lord_howe	185	fixed	zones with a name were right already in 0.2.27
 zone_india	185	fixed	zones with a name were right already in 0.2.27
-zone_own_europe	185	open	a zone without a name
-zone_own_eastern	185	open	a zone without a name
-zone_own_lord_howe	185	open	a zone without a name
-zone_own_nepal	185	open	a zone without a name
+zone_own_europe	185	fixed	fixed in 0.2.30; a zone without a name
+zone_own_eastern	185	fixed	fixed in 0.2.30; a zone without a name
+zone_own_lord_howe	185	fixed	fixed in 0.2.30; a zone without a name
+zone_own_nepal	185	fixed	fixed in 0.2.30; a zone without a name
 wait_for_close.ox-c	-	accepted	docs/ox-rusqlite.md: "other SQLite programs say "disk I/O error", and a copy fails"
 read_and_write	-	accepted	docs/ox-rusqlite.md: "A connection that can write takes the file for itself, also to read"
 read_and_write.ox-c	-	accepted	docs/ox-rusqlite.md: "other SQLite programs say "disk I/O error", and a copy fails"
