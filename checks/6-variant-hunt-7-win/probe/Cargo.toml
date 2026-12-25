@@ -1,0 +1,12 @@
+[package]
+name = "vh7-win-probe"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[features]
+unix = []
+
+# run.sh appends rusqlite: rusqlite 0.43.0 over SQLite 3.55.0 C, or ox-rusqlite under that name.
+[dependencies]
