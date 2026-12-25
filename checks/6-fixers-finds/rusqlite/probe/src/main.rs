@@ -171,7 +171,7 @@ fn run(case: &str, dir: &str, db: &str) -> Result<String> {
             let c = open(db)?;
             c.execute_batch("PRAGMA synchronous=OFF; CREATE TABLE t(x)")?;
             let mut others = Vec::new();
-            for _ in 0..3000 {
+            for _ in 0..std::env::var("QA_OTHERS").ok().and_then(|v| v.parse().ok()).unwrap_or(3000) {
                 let o = open(db)?;
                 count(&o);
                 others.push(o);

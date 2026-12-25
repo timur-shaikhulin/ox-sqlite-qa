@@ -92,7 +92,7 @@ one() { # CASE: its line of the table, in a file of its own
   printf '%s\t%s\t%s\t%s\n' "$v" "$1" "$o" "$x" >"$work/out/$1"
 }
 
-cases="control_version
+cases="control_version"; : "
   fts_count_alone fts_count_beside_reader fts_count_with_busy_handler
   raise_abort_alone raise_abort_beside_reader
   refused_drop_count refused_drop_count_with_busy_handler
@@ -107,24 +107,15 @@ for c in $cases; do
 done
 wait
 
-# Milliseconds, the least of five runs in turns, when nothing else runs. A
-# difference is more than three times of at least 50 ms.
-c=time_inserts_beside_connections
-o=() x=()
-for i in 1 2 3 4 5; do
-  o+=("$(run orig "$c" "o$i")")
-  x+=("$(run ox "$c" "x$i")")
+for n in 0 10 100 1000; do
+  export QA_OTHERS=$n; o=() x=()
+  for i in 1 2 3 4 5; do
+    o+=("$(run orig time_inserts_beside_connections "o$n.$i")")
+    x+=("$(run ox time_inserts_beside_connections "x$n.$i")")
+  done
+  echo "POOL $n others, 6000 inserts: original ${o[*]} ms, ox-sqlite ${x[*]} ms"
 done
-echo "TIME $c: original ${o[*]} ms, ox-sqlite ${x[*]} ms"
-a=$(printf '%s\n' "${o[@]}" | sort -n | head -n 1)
-b=$(printf '%s\n' "${x[@]}" | sort -n | head -n 1)
-v=SAME
-if ! [[ $a =~ ^[0-9]+$ ]]; then a="exit=1 $a"
-elif ! [[ $b =~ ^[0-9]+$ ]]; then v=DIFF
-elif [ "$a" -ge 50 ] && [ "$b" -gt $((a * 3)) ]; then v=DIFF
-fi
-printf '%s\t%s\t%s ms\t%s ms\n' "$v" "$c" "$a" "$b" >"$work/out/$c"
-
+exit 1
 # (the first error of the compiler, without the file's place)
 compiled() { # ENGINE
   local log="$work/generic-$1.log"
