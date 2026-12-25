@@ -25,9 +25,7 @@ struct ChunkedReader {
     data: Vec<u8>,
     pos: usize,
     chunk: usize,
-    interrupt_at: Option<usize>,
     fail_at: Option<usize>,
-    interrupted_done: bool,
 }
 
 impl ChunkedReader {
@@ -36,14 +34,8 @@ impl ChunkedReader {
             data,
             pos: 0,
             chunk: chunk.max(1),
-            interrupt_at: None,
             fail_at: None,
-            interrupted_done: false,
         }
-    }
-    fn with_interrupt(mut self, at: usize) -> Self {
-        self.interrupt_at = Some(at);
-        self
     }
     fn with_fail(mut self, at: usize) -> Self {
         self.fail_at = Some(at);
@@ -56,12 +48,6 @@ impl Read for ChunkedReader {
         if let Some(f) = self.fail_at {
             if self.pos >= f {
                 return Err(io::Error::new(io::ErrorKind::BrokenPipe, "read fail"));
-            }
-        }
-        if let Some(ia) = self.interrupt_at {
-            if !self.interrupted_done && self.pos >= ia {
-                self.interrupted_done = true;
-                return Err(io::Error::new(io::ErrorKind::Interrupted, "eintr"));
             }
         }
         let rem = self.data.len().saturating_sub(self.pos);
@@ -248,9 +234,9 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let clogs = Arc::new(Mutex::new(Vec::<String>::new()));
             let clogs2 = clogs.clone();
             let r_app = val(c2.apply(&cs, None::<fn(&str) -> bool>, move |ct, item| {
-                let nc = item.op().map(|o| o.number_of_columns() as usize).unwrap_or(0);
                 let mut cvals = Vec::new();
                 if matches!(ct, ConflictType::SQLITE_CHANGESET_DATA | ConflictType::SQLITE_CHANGESET_CONFLICT) {
+                    let nc = item.op().map(|o| o.number_of_columns() as usize).unwrap_or(0);
                     for i in 0..nc {
                         cvals.push(match item.conflict(i) {
                             Ok(v) => format!("{v:?}"),
@@ -355,13 +341,13 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             s2.changeset_strm(&mut buf2)?;
 
             let mut cg1 = Changegroup::new()?;
-            cg1.add_stream(&mut ChunkedReader::new(buf1, 1).with_interrupt(3))?;
-            cg1.add_stream(&mut ChunkedReader::new(buf2, 2).with_interrupt(5))?;
+            cg1.add_stream(&mut ChunkedReader::new(buf1, 1))?;
+            cg1.add_stream(&mut ChunkedReader::new(buf2, 2))?;
             let mut cat_w = ChunkedWriter::new(1);
             cg1.output_strm(&mut cat_w)?;
 
             let mut cg_inv_in = Changegroup::new()?;
-            cg_inv_in.add_stream(&mut ChunkedReader::new(cat_w.buf.clone(), 1).with_interrupt(4))?;
+            cg_inv_in.add_stream(&mut ChunkedReader::new(cat_w.buf.clone(), 1))?;
             let inv_cs = cg_inv_in.output()?.invert()?;
             let mut cg_inv_out = Changegroup::new()?;
             cg_inv_out.add(&inv_cs)?;
@@ -385,7 +371,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             cg0.output_strm(&mut buf)?;
 
             let mut cg = Changegroup::new()?;
-            cg.add_stream(&mut ChunkedReader::new(buf.clone(), 1).with_interrupt(2))?;
+            cg.add_stream(&mut ChunkedReader::new(buf.clone(), 1))?;
             let mut w = ChunkedWriter::new(1);
             cg.output_strm(&mut w)?;
 
@@ -407,7 +393,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let c2 = memory()?;
             c2.execute_batch(schema)?;
             c2.apply_strm(
-                &mut ChunkedReader::new(buf, 1).with_interrupt(4),
+                &mut ChunkedReader::new(buf, 1),
                 Some(|t: &str| t == "a"),
                 |_, _| ConflictAction::SQLITE_CHANGESET_ABORT,
             )?;

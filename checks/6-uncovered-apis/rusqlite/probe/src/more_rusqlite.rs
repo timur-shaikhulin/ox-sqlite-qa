@@ -28,7 +28,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             array::load_module(&c)?;
             let arr_i: array::Array = Rc::new(vec![Value::Integer(30), Value::Integer(10), Value::Integer(20)]);
             let mut st = c.prepare("SELECT value FROM rarray(?1) ORDER BY value")?;
-            let r_i: Vec<i64> = st.query_map([&arr_i], |r| r.get(0))?.collect::<Result<_>>()?;
+            let r_i: Vec<i64> = st.query_map([arr_i.clone()], |r| r.get(0))?.collect::<Result<_>>()?;
 
             let arr_mix: array::Array = Rc::new(vec![
                 Value::Text("hi".into()),
@@ -38,11 +38,11 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             ]);
             let r_mix: Vec<String> = c
                 .prepare("SELECT typeof(value)||':'||coalesce(quote(value),'NULL') FROM rarray(?1)")?
-                .query_map([&arr_mix], |r| r.get(0))?
+                .query_map([arr_mix.clone()], |r| r.get(0))?
                 .collect::<Result<_>>()?;
 
             let empty: array::Array = Rc::new(Vec::new());
-            let r_emp: i64 = c.query_row("SELECT count(*) FROM rarray(?1)", [&empty], |r| r.get(0))?;
+            let r_emp: i64 = c.query_row("SELECT count(*) FROM rarray(?1)", [empty.clone()], |r| r.get(0))?;
             format!("i={r_i:?} mix={r_mix:?} emp={r_emp}")
         }
         "series_vtab_ranges" => {

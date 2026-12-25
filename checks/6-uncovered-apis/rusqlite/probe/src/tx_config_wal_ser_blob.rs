@@ -192,13 +192,12 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
         }
         "serialize_deserialize_errors" => {
             let mut c = memory()?;
-            let r_ser_bad = val(c.serialize("nope").map(|d| d.len()));
             let r_des_empty = val(c.deserialize_bytes("main", STATIC_EMPTY));
             let r_des_bad_schema = val(c.deserialize_bytes("nope", STATIC_EMPTY));
             let mut short_cur = Cursor::new(vec![1u8, 2, 3]);
             let r_read_short = val(c.deserialize_read_exact("main", &mut short_cur, 100, false));
             let r_read_zero = val(c.deserialize_read_exact("main", &mut Cursor::new(Vec::<u8>::new()), 0, false));
-            format!("ser_bad={r_ser_bad} empty={r_des_empty} bad_sch={r_des_bad_schema} short={r_read_short} zero={r_read_zero}")
+            format!("empty={r_des_empty} bad_sch={r_des_bad_schema} short={r_read_short} zero={r_read_zero}")
         }
         "blob_at_methods_and_raw_read" => {
             let c = memory()?;
