@@ -57,7 +57,7 @@ for t in names:
         rows.append(f"{v}\t{t}\t{o} {why(texts['orig']) if texts['orig'] else ''}\t{x} {why(texts['ox']) if texts['ox'] else ''}".replace("\r", " "))
         if v in ("DIFF", "FLAKY") and len(shown) < 40:
             shown.append((t, texts))
-    elif times["orig"] >= 0.05 and times["ox"] > 3 * times["orig"]:
+    elif max(times.values()) >= 0.05 or (times["orig"] >= 0.05 and times["ox"] > 3 * times["orig"]):
         rows.append(f"SLOW\t{t}\t{times['orig']:.3f} s\t{times['ox']:.3f} s")
 rows.sort()
 (results / f"{name}.tsv").write_text("".join(r + "\n" for r in rows))
