@@ -52,8 +52,11 @@ slowdown() { # LOG
   local c o x r max=0
   while IFS=$'\t' read -r _ c o x; do
     if [[ $x =~ \;\ ratio\ ([0-9.]+)x,\ ([0-9.]+)x$ ]]; then # (checks/6-variant-hunt-2)
-      [ "${o%%; n=*}" = "${x%%; n=*}" ] || return
       r=$(printf '%s\n' "${BASH_REMATCH[@]:1}" | sort -g | tail -n 1)
+      # (the result comes first, then "; n=" in the part speed or "; rows=" in the part tz)
+      [[ $o =~ ^(.*)\;\ (n|rows)=[0-9]+\;\ [^\;]*$ ]] && o=${BASH_REMATCH[1]} || return
+      [[ $x =~ ^(.*)\;\ (n|rows)=[0-9]+\;\ [^\;]*\;\ ratio\ [^\;]*$ ]] && x=${BASH_REMATCH[1]} || return
+      [ "$o" = "$x" ] || return
     else # (checks/6-variant-hunt-5/api)
       [ "$o" = "the original's time" ] || return
       r=$(sed -nE "s/^$c: original ([0-9]+) us, ox-sqlite ([0-9]+) us$/\1 \2/p" "$1" | awk '$1 > 0 {printf "%.2f", $2 / $1; exit}')

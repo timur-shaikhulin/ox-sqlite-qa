@@ -23,7 +23,7 @@ It runs every night, on a manual run (so also for the commit of a release) and o
 
   | Issue | When filed | Since the repair |
   |---|---|---|
-  | #54 | 9 to 28 times | 2.4 to 3.2 (the case without the bug: 2.8) |
+  | #54 | 9 to 28 times | 2.3 to 3.3 (the case without the bug: 2.8) |
   | #61 | 32 times | 3.1 to 3.8 (the lead developer called this another matter when closing it) |
   | #198 | 57 times | 2.9 |
   | #203 | 28 times | 2.1 to 3.2 |
