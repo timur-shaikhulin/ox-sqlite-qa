@@ -149,9 +149,9 @@ grep -q "^SAME"$'\t'"corpus/kept/two.sql$" "$T/r/results/all.tsv";   expect "sui
 
 # checks split over runners
 printf 'a # first\n\nb-2\n' >"$T/r/checks/demo/SHARDS"; export GITHUB_EVENT_NAME=
-[ "$("$T/r/ci/pick_checks.sh" shards | tr '\t\n' ':,')" = "demo:a,demo:b-2," ];    expect "shards: listed" 0 $?
+[ "$("$T/r/ci/pick_checks.sh" shards | tr '\t\n' ':,')" = "demo:a:ubuntu-24.04,demo:b-2:ubuntu-24.04," ]; expect "shards: listed" 0 $?
 [ -z "$("$T/r/ci/pick_checks.sh" whole)" ];                                       expect "shards: not in the suite as well" 0 $?
-collect() { printf '' >"$T/r/results/checks.tsv"; EXPECTED=$'demo\ta\ndemo\tb-2' GITHUB_STEP_SUMMARY=/dev/null "$T/r/ci/collect_shards.sh" >/dev/null 2>&1; cut -f2 "$T/r/results/checks.tsv" | tr '\n' ' '; }
+collect() { printf '' >"$T/r/results/checks.tsv"; EXPECTED=$'demo\ta\tubuntu-24.04\ndemo\tb-2\tubuntu-24.04' GITHUB_STEP_SUMMARY=/dev/null "$T/r/ci/collect_shards.sh" >/dev/null 2>&1; cut -f2 "$T/r/results/checks.tsv" | tr '\n' ' '; }
 printf 'echo "ran $SHARD"; exit 3\n' >"$T/r/checks/demo/run.sh"
 CHECK=demo SHARD=a OX_SQLITE3=$real "$T/r/ci/run_shard.sh" >"$T/shard.out" 2>&1; expect "shards: a failing one is recorded" 0 $?
 grep -q "ran a" "$T/shard.out";                                                   expect "shards: its log is in the job log" 0 $?
@@ -161,6 +161,16 @@ echo 0 >"$T/r/results/shards/demo@a"; echo 0 >"$T/r/results/shards/demo@b-2"
 printf 'a\na\n' >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1; expect "shards: a double name is refused" 2 $?
 printf 'a b\n' >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1; expect "shards: two names on a line are refused" 2 $?
 : >"$T/r/checks/demo/SHARDS"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1;     expect "shards: an empty list is refused" 2 $?
+
+# a check on Windows, and one that pushes leave out
+printf 'a\n' >"$T/r/checks/demo/SHARDS"; echo windows-2022 >"$T/r/checks/demo/RUNNER"
+[ "$("$T/r/ci/pick_checks.sh" shards)" = $'demo\ta\twindows-2022' ];               expect "runner: Windows is named" 0 $?
+echo macos-15 >"$T/r/checks/demo/RUNNER"; "$T/r/ci/pick_checks.sh" shards >/dev/null 2>&1; expect "runner: an unknown one is refused" 2 $?
+echo windows-2022 >"$T/r/checks/demo/RUNNER"; rm "$T/r/checks/demo/SHARDS"
+"$T/r/ci/pick_checks.sh" whole >/dev/null 2>&1;                                   expect "runner: Windows without shards is refused" 2 $?
+rm "$T/r/checks/demo/RUNNER"; echo "not on push" >"$T/r/checks/demo/NIGHTLY"
+[ -z "$(GITHUB_EVENT_NAME=push "$T/r/ci/pick_checks.sh" whole)" ];                expect "not on push: left out of a push" 0 $?
+[ "$(GITHUB_EVENT_NAME=schedule "$T/r/ci/pick_checks.sh" whole)" = demo ];        expect "not on push: runs at night" 0 $?
 
 echo; if [ $fails -eq 0 ]; then echo "SELFTEST: PASS"; else echo "SELFTEST: $fails FAILED"; fi
 exit $((fails > 0))

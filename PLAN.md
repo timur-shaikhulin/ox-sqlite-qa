@@ -1,6 +1,6 @@
 # QA plan for ox-sqlite
 
-The agent works through this list from the top. Each check is done as one or more pull requests; all of it runs in CI on Linux x64 and nowhere else. A pull request is merged only when its goal is reached, every finding is filed as an issue, and the merge gate is green. The product owner may reorder rows or set a status by hand.
+The agent works through this list from the top. Each check is done as one or more pull requests; all of it runs in CI (Linux x64; Windows x64 for what only Windows can show) and nowhere else. A pull request is merged only when its goal is reached, every finding is filed as an issue, and the merge gate is green. The product owner may reorder rows or set a status by hand.
 
 Status values: `todo`, `in progress #PR`, `done`, `blocked #N` (N is the `qa-gap` issue), `continuous` (never finishes; taken when nothing above it is open).
 

@@ -8,7 +8,7 @@ Quality assurance of ox-sqlite, the Rust crate machine-translated from SQLite. A
 
 ## How it works
 
-- **Every check runs in CI** (GitHub Actions, Linux x64) and nowhere else. The agent only writes scenarios and check scripts, pushes them, and reads the results.
+- **Every check runs in CI** (GitHub Actions: Linux x64, and Windows x64 for what only Windows can show) and nowhere else. The agent only writes scenarios and check scripts, pushes them, and reads the results.
 - **One check = one pull request**, with a measurable goal. The agent merges it only when the goal is reached, every finding is filed as an issue, and the merge gate is green.
 - **A bug issue is created only by the `File issue` workflow**, which reruns the reproduction twice in CI and refuses if the difference does not show both times.
 - `PLAN.md` lists the checks in priority order with their status, and the release gate. Reorder it to change what the agent does next.
