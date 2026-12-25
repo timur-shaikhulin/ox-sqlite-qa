@@ -120,7 +120,7 @@ impl VTab for ErrTab {
         info.set_idx_str("p");
         Ok(true)
     }
-    fn open(&self) -> Result<ErrCur> {
+    fn open(&mut self) -> Result<ErrCur> {
         self.0.check("open")?;
         Ok(ErrCur(self.0.clone()))
     }
