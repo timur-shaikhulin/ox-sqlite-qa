@@ -1,9 +1,19 @@
 #![allow(dead_code)]
 use crate::util::*;
 use libsqlite3_sys::*;
-use std::ffi::{c_int, c_void, CString};
+use std::ffi::{c_int, c_void};
 use std::path::Path;
 use std::ptr::null_mut;
+
+extern "C" {
+    fn sqlite3_db_status64(
+        db: *mut sqlite3,
+        op: c_int,
+        pCurrent: *mut sqlite3_int64,
+        pHighwater: *mut sqlite3_int64,
+        resetFlg: c_int,
+    ) -> c_int;
+}
 
 pub const CASES: &[&str] = &[
     "control_math_basic",

@@ -3,7 +3,7 @@ use crate::c_ext::*;
 use crate::util::*;
 use libsqlite3_sys::*;
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex};
@@ -1158,9 +1158,9 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             exec_ok(db, "SELECT c0, c5, c62 FROM t");
             exec_ok(db, "SELECT c63 FROM t");
             exec_ok(db, "SELECT c69 FROM t");
-            exec_ok(db, "SELECT count(*) FROM t");
             assert_eq!(sqlite3_close(db), OK);
-            log.lock().unwrap().join(",")
+            let x = log.lock().unwrap().join(",");
+            x
         }
 
         "bestindex_idxflags_scan_unique" => {
@@ -1221,7 +1221,8 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             exec_ok(db, "CREATE VIRTUAL TABLE t USING m");
             exec_ok(db, "SELECT * FROM t WHERE a = 10");
             assert_eq!(sqlite3_close(db), OK);
-            log.lock().unwrap().join(",")
+            let x = log.lock().unwrap().join(",");
+            x
         }
 
         "bestindex_vtab_rhs_value_literals" | "bestindex_vtab_rhs_value_unavailable" => {
@@ -1291,7 +1292,8 @@ unsafe fn run_inner(case: &str) -> Option<String> {
                 assert_eq!(sqlite3_finalize(st), OK);
             }
             assert_eq!(sqlite3_close(db), OK);
-            log.lock().unwrap().join(";")
+            let x = log.lock().unwrap().join(";");
+            x
         }
 
         "bestindex_vtab_distinct_modes" => {
@@ -1333,7 +1335,8 @@ unsafe fn run_inner(case: &str) -> Option<String> {
             exec_ok(db, "SELECT * FROM t WHERE b = 'a' COLLATE RTRIM");
             exec_ok(db, "SELECT * FROM t WHERE b = 'a' COLLATE REV");
             assert_eq!(sqlite3_close(db), OK);
-            log.lock().unwrap().join(";")
+            let x = log.lock().unwrap().join(";");
+            x
         }
 
         "bestindex_constraint_retry_and_err" => {

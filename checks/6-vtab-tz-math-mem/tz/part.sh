@@ -202,6 +202,25 @@ add_zone tz_utc_roundtrip Europe/Berlin "WITH t(x) AS (VALUES
   ('2038-01-18 12:00:00'),('2045-01-15 12:00:00'),('2045-07-15 12:00:00'),('2099-08-01 12:00:00'))
   SELECT group_concat(x || '->' || datetime(datetime(x,'localtime'),'utc'), ';') FROM t;"
 
+add_zone tz_berlin_gap_and_fold_utc Europe/Berlin "SELECT
+  datetime('2024-03-31 02:30:00','utc'),
+  datetime('2024-10-27 02:30:00','utc'),
+  datetime('2037-03-29 02:30:00','utc'),
+  datetime('2037-10-25 02:30:00','utc');"
+
+add_zone tz_special_transition_hours Asia/Jerusalem "SELECT
+  datetime('2024-03-28 23:59:59','localtime'), datetime('2024-03-29 00:00:00','localtime'),
+  datetime('2024-10-26 22:59:59','localtime'), datetime('2024-10-26 23:00:00','localtime'),
+  datetime('2037-10-24 22:59:59','localtime'), datetime('2037-10-24 23:00:00','localtime');"
+
+add_zone tz_santiago_hour24 America/Santiago "SELECT
+  datetime('2024-04-07 02:59:59','localtime'), datetime('2024-04-07 03:00:00','localtime'),
+  datetime('2024-09-08 03:59:59','localtime'), datetime('2024-09-08 04:00:00','localtime');"
+
+add_zone tz_nuuk_neg_hour America/Nuuk "SELECT
+  datetime('2024-03-30 23:59:59','localtime'), datetime('2024-03-31 00:00:00','localtime'),
+  datetime('2024-10-26 23:59:59','localtime'), datetime('2024-10-27 00:00:00','localtime');"
+
 wait
 
 # Regional sweeps over ALL real TZif zones in /usr/share/zoneinfo (excluding posix/ and right/)

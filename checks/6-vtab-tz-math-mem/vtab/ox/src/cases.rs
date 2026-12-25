@@ -903,7 +903,8 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             exec_ok(&mut l, db, "SELECT c69 FROM t");
             exec_ok(&mut l, db, "SELECT count(*) FROM t");
             l.sqlite3_close(db).unwrap();
-            masks.lock().unwrap().join(",")
+            let x = masks.lock().unwrap().join(",");
+            x
         }
 
         "bestindex_idxflags_scan_unique" => {
@@ -934,7 +935,9 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
         }
 
         "bestindex_vtab_in_all_at_once" | "bestindex_vtab_in_null_and_empty" | "bestindex_vtab_in_disabled_with_zero" => {
-            let mode = case;
+            let is_zero = case == "bestindex_vtab_in_disabled_with_zero";
+            let is_null_empty = case == "bestindex_vtab_in_null_and_empty";
+            let is_all = case == "bestindex_vtab_in_all_at_once";
             let mut l = Library::new();
             let db = open_mem(&mut l);
             let log = Arc::new(Mutex::new(Vec::new()));
@@ -959,7 +962,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                         let cv = l.view(c);
                         if cv.usable() != 0 && cv.iColumn() == 0 && cv.op() == SQLITE_INDEX_CONSTRAINT_EQ as u8 {
                             let probe = l.sqlite3_vtab_in(info, i, -1);
-                            let res = if mode == "bestindex_vtab_in_disabled_with_zero" {
+                            let res = if is_zero {
                                 let _ = l.sqlite3_vtab_in(info, i, 1);
                                 l.sqlite3_vtab_in(info, i, 0);
                                 0
@@ -970,7 +973,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                             let u: Handle<sqlite3_index_constraint_usage> = l.element(usage.unwrap(), i as usize);
                             l.view_mut(u).set_argvIndex(1);
                             l.view_mut(u).set_omit(1);
-                            l.view_mut(info).set_idxNum(if mode == "bestindex_vtab_in_disabled_with_zero" { 2 } else { 1 });
+                            l.view_mut(info).set_idxNum(if is_zero { 2 } else { 1 });
                         }
                     }
                     OK
@@ -1069,13 +1072,15 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             }));
             l.sqlite3_create_module_v2(db, c"m", m).unwrap();
             exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING m");
-            let sql = match mode {
-                "bestindex_vtab_in_all_at_once" => "SELECT a, b FROM t WHERE a IN (30, 10, 20, 10) ORDER BY a",
-                "bestindex_vtab_in_null_and_empty" => "SELECT a FROM t WHERE a IN (5, NULL, 15) ORDER BY a",
-                _ => "SELECT a, b FROM t WHERE a IN (30, 10) ORDER BY a",
+            let sql = if is_all {
+                "SELECT a, b FROM t WHERE a IN (30, 10, 20, 10) ORDER BY a"
+            } else if is_null_empty {
+                "SELECT a FROM t WHERE a IN (5, NULL, 15) ORDER BY a"
+            } else {
+                "SELECT a, b FROM t WHERE a IN (30, 10) ORDER BY a"
             };
             let r1 = fmt_rows(query_strs(&mut l, db, sql));
-            let r2 = if mode == "bestindex_vtab_in_null_and_empty" {
+            let r2 = if is_null_empty {
                 fmt_rows(query_strs(&mut l, db, "SELECT a FROM t WHERE a IN ()"))
             } else {
                 String::new()
@@ -1105,7 +1110,8 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING m");
             exec_ok(&mut l, db, "SELECT * FROM t WHERE a = 10");
             l.sqlite3_close(db).unwrap();
-            errs.lock().unwrap().join(",")
+            let x = errs.lock().unwrap().join(",");
+            x
         }
 
         "bestindex_vtab_rhs_value_literals" | "bestindex_vtab_rhs_value_unavailable" => {
@@ -1179,7 +1185,8 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 l.sqlite3_finalize(st).unwrap();
             }
             l.sqlite3_close(db).unwrap();
-            seen.lock().unwrap().join(";")
+            let x = seen.lock().unwrap().join(";");
+            x
         }
 
         "bestindex_vtab_distinct_modes" => {
@@ -1248,7 +1255,8 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             exec_ok(&mut l, db, "SELECT * FROM t WHERE b = 'a' COLLATE RTRIM");
             exec_ok(&mut l, db, "SELECT * FROM t WHERE b = 'a' COLLATE REV");
             l.sqlite3_close(db).unwrap();
-            colls.lock().unwrap().join(";")
+            let x = colls.lock().unwrap().join(";");
+            x
         }
 
         "bestindex_constraint_retry_and_err" => {
