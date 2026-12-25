@@ -1,0 +1,13 @@
+[package]
+name = "tables-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# (the traits of a table are not the same: see own.rs)
+[features]
+original = []
+
+# (part.sh appends rusqlite: the original, or ox-rusqlite under its name)
+[dependencies]

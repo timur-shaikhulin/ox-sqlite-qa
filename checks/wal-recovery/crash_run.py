@@ -74,12 +74,26 @@ def read(binary, sql, folder):
     return b"rc=%d\n--- out\n%s--- err\n%s" % (p.returncode, p.stdout, p.stderr)
 
 
+def as_documented(folder):
+    """What ox-sqlite's documents tell who wants to use a killed program's files with another
+    SQLite program: the crate's own journal gets the journal's name, else the link is deleted."""
+    for link in [p for p in folder.glob("*-journal") if p.is_symlink()]:
+        link.unlink()
+        own = link.with_name(link.name + "-ox")
+        if own.exists():
+            own.rename(link)
+
+
 def one(shells, writer, reader, sql, after):
     with tempfile.TemporaryDirectory() as tmp:
         first, second = pathlib.Path(tmp) / "w", pathlib.Path(tmp) / "r"
         first.mkdir()
         werr = write(shells[writer], sql, first)
-        shutil.copytree(first, second)
+        # (links as links: since 0.2.23 ox-sqlite keeps other programs from a
+        # database by one in the place of its journal, which leads to a folder)
+        shutil.copytree(first, second, symlinks=True)
+        if reader != "ox":
+            as_documented(second)
         return b"--- writer\n" + werr + b"--- reader\n" + read(shells[reader], after, second)
 
 

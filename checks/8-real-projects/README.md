@@ -101,6 +101,10 @@ The times are of all tests, added up. The tests are debug builds, in which ox-sq
 
 SAME: the same result in both rounds with both engines. DIFF: steady on both, and different. FLAKY: not steady on an engine. BOTH: fails with both engines, so it says nothing. The reasons are below.
 
+A second full run with oxlift 0.2.24 (ox-sqlite `cf5a660`, run 51694412670): 38,779 SAME, 608 DIFF, 11 FLAKY, 7 BOTH. No wrong result is among the changes. Of the 48 more DIFF, 47 are msime's counts of allocations, off by one or two (reason 4), and one is a test of application-services that failed in both rounds with the original and passed with ox-sqlite.
+
+Some tests are not steady by themselves, so a FLAKY or a single DIFF on them says nothing: glean's `nofollows_contains_client_info_when_collection_disabled` (run 600 times and more on each engine, it failed with both, more often with ox-sqlite: which of two pings arrives first is a race in the test) and `test_pre_init_health_ping_exist`, encore's `a_deferred_message_keeps_its_place…` and application-services' `test_if_page_missing_behavior`.
+
 ### Why tests differ
 
 1. **One process per database file.** The test opens one database file in two processes, or starts the `sqlite3` program on it; ox-sqlite makes the second one wait or refuses it. This is documented in "Differences from rusqlite" and "Other SQLite programs on Linux" of ox-sqlite's `docs/ox-rusqlite.md`. It decides whether a program can switch: cargo, for one, shares its cache database between all cargo processes, so here two of them wait for each other.
@@ -141,7 +145,23 @@ All tests of a project in a release build:
 | rtk, 75 tests that start processes | 26.8 s | 27.9 s | 1.0x |
 | msime | 309.2 s | 283.4 s | 0.9x |
 
-None of these takes more than three times as long. In the full run of msime five short tests did; alone, one after another, they and a sixth one take 0.1 s with SQLite and 0.4 s with ox-sqlite in all, which is below the 50 ms for each. A query that gives the program many rows can: ox-sqlite#219. So can small reads by a connection opened read-only since oxlift 0.2.23: ox-sqlite#223.
+The slowest tests of three more projects, in release builds with oxlift 0.2.25 (ox-sqlite `f992d99`):
+
+| What | SQLite | ox-sqlite | |
+|---|--:|--:|--:|
+| ai-memory: all tests (run 51708594713) | 1378.7 s | 2299.7 s | 1.7x |
+| iii: all tests but one, see below (run 51721199798) | 132.2 s | 147.9 s | 1.1x |
+| stacks-core: 62 tests that were slow in a debug build (run 51721234058) | 8.5 s | 14.7 s | 1.7x |
+| stacks-signer: keep the newest 400 rows of a signer, one test at a time (run 51725543517) | 0.107 s | 0.294 s | 2.7x |
+| the same with `lto = "thin"` and `codegen-units = 1` | 0.099 s | 0.150 s | 1.5x |
+
+The last two lines show what the build's settings do: ox-sqlite is Rust code, so the program's release profile applies to it, while the C library is compiled the same way each time.
+
+iii's one test `dropped_span_count_survives_a_crash_after_flush` crashes a process with an open database. The dump of its memory takes 30 to 40 s with ox-sqlite (ox-sqlite#218), and the tests that run beside it wait for the machine meanwhile: with it all tests add up to 112.8 s with SQLite and 258.2 s with ox-sqlite, and single ones look 13 times as slow. Without it, or one test at a time, none of them is over three times.
+
+Four tests of ai-memory's hooks take four times as long, also alone: 0.27 s with SQLite and 1.1 s with ox-sqlite. They search all files of the folder while the database is open, and the link (reason 5) leads them through that folder 40 times more, until Linux refuses the path. With `byte_range_locks` they take 1.3 times as long (run 51727232042).
+
+Of all others in these tables for which SQLite needs at least 50 ms, none takes more than three times as long when it runs alone. In the full run of msime five short tests did; alone, one after another, they and a sixth one take 0.1 s with SQLite and 0.4 s with ox-sqlite in all, which is below the 50 ms for each. A query that gives the program many rows can: ox-sqlite#219. So can small reads by a connection opened read-only since oxlift 0.2.23: ox-sqlite#223.
 
 deltachat's own release profile is `opt-level = "z"`, which then also applies to ox-sqlite: 318.5 against 668.1 s, 2.1x. The time above is with `[profile.release.package.ox-sqlite] opt-level = 3`. A program that compiles for size should do the same.
 
