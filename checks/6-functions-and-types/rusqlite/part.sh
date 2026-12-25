@@ -29,12 +29,14 @@ mkdir -p "$work/lib" "$work/run" "$work/out"
 cp "$root/build/orig/libsqlite3_orig.a" "$work/lib/libsqlite3.a"
 export SQLITE3_LIB_DIR="$work/lib" SQLITE3_STATIC=1 SQLITE3_NO_PKG_CONFIG=1
 
-main_features='"functions", "window", "collation", "column_decltype", "column_metadata", "limits", "hooks", "chrono", "time", "jiff", "uuid", "url", "serde_json", "i128_blob", "fallible_uint"'
+main_features='"blob", "functions", "window", "collation", "column_decltype", "column_metadata", "limits", "hooks", "chrono", "time", "jiff", "uuid", "url", "serde_json", "i128_blob", "fallible_uint"'
 extra_features='"extra_check"'
 
-declare -A dep_main dep_extra flags
+declare -A dep_main dep_jiff dep_extra flags
 dep_main[orig]="rusqlite = { version = \"=0.44.0\", features = [$main_features] }"
 dep_main[ox]="rusqlite = { package = \"ox-rusqlite\", path = \"$ox_rusqlite\", features = [$main_features] }"
+dep_jiff[orig]='jiff = { version = "1", default-features = false, features = ["std"] }'
+dep_jiff[ox]='jiff = { version = "0.2", default-features = false, features = ["std"] }'
 dep_extra[orig]="rusqlite = { version = \"=0.44.0\", features = [$extra_features] }"
 dep_extra[ox]="rusqlite = { package = \"ox-rusqlite\", path = \"$ox_rusqlite\", features = [$extra_features] }"
 flags[orig]="-C link-arg=-lm -C link-arg=-lpthread -C link-arg=-ldl"
@@ -43,6 +45,7 @@ flags[ox]=""
 for e in orig ox; do
   cp -r "$here/probe" "$work/probe-$e"
   echo "${dep_main[$e]}" >>"$work/probe-$e/Cargo.toml"
+  echo "${dep_jiff[$e]}" >>"$work/probe-$e/Cargo.toml"
 
   mkdir -p "$work/extra-$e/src/bin"
   cat >"$work/extra-$e/Cargo.toml" <<EOF

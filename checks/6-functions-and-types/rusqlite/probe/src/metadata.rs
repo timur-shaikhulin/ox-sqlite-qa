@@ -3,7 +3,7 @@ use rusqlite::blob::ZeroBlob;
 use rusqlite::hooks::{AuthContext, Authorization};
 use rusqlite::limits::Limit;
 use rusqlite::types::Null;
-use rusqlite::{named_params, Connection, DropBehavior, Result, TransactionBehavior};
+use rusqlite::{named_params, DropBehavior, Result, TransactionBehavior};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -447,7 +447,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
         "tx_drop_ignore_and_states" => {
             c.execute_batch("CREATE TABLE t(x INTEGER);")?;
             let st0 = format!("{:?}/{}", c.transaction_state::<&str>(None)?, c.is_autocommit());
-            let mut st_in = String::new();
+            let st_in;
             {
                 let mut tx = c.transaction()?;
                 tx.set_drop_behavior(DropBehavior::Ignore);
@@ -525,7 +525,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             sp.set_drop_behavior(DropBehavior::Commit);
             sp.execute("INSERT INTO ch VALUES (999)", [])?;
             let fin = val(sp.finish());
-            let cnt = int(&c, "SELECT count(*) FROM ch")?;
+            let cnt = int(&tx, "SELECT count(*) FROM ch")?;
             tx.commit()?;
             format!("fin={fin} cnt={cnt} auto={}", c.is_autocommit())
         }

@@ -1,6 +1,7 @@
 use crate::util::*;
+use rusqlite::blob::ZeroBlob;
 use rusqlite::functions::{Aggregate, Context, FunctionFlags, WindowAggregate};
-use rusqlite::types::{ToSqlOutput, Value, ValueRef};
+use rusqlite::types::{Value, ValueRef};
 use rusqlite::{Connection, Error, Result};
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -38,7 +39,6 @@ struct TraceAgg {
     values: AtomicI64,
     inverses: AtomicI64,
     subtype: Option<u32>,
-    zero_blob: Option<u64>,
 }
 
 impl TraceAgg {
@@ -51,12 +51,11 @@ impl TraceAgg {
             values: AtomicI64::new(0),
             inverses: AtomicI64::new(0),
             subtype: None,
-            zero_blob: None,
         }
     }
 }
 
-impl Aggregate<TraceAcc, ToSqlOutput<'static>> for TraceAgg {
+impl Aggregate<TraceAcc, (Value, Option<u32>)> for TraceAgg {
     fn init(&self, _: &mut Context<'_>) -> Result<TraceAcc> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         push(&self.log, format!("init:{id}"));
@@ -89,7 +88,7 @@ impl Aggregate<TraceAcc, ToSqlOutput<'static>> for TraceAgg {
         Ok(())
     }
 
-    fn finalize(&self, _: &mut Context<'_>, acc: Option<TraceAcc>) -> Result<ToSqlOutput<'static>> {
+    fn finalize(&self, _: &mut Context<'_>, acc: Option<TraceAcc>) -> Result<(Value, Option<u32>)> {
         let summary = match &acc {
             Some(a) => format!("Some({}/{})", a.sum, a.count),
             None => "None".to_string(),
@@ -98,18 +97,16 @@ impl Aggregate<TraceAcc, ToSqlOutput<'static>> for TraceAgg {
         if self.fail == FailAt::Finalize {
             return Err(Error::UserFunctionError("fin_err".into()));
         }
-        if let Some(zb) = self.zero_blob {
-            return Ok(ToSqlOutput::ZeroBlob(zb));
-        }
-        Ok(match acc {
-            Some(a) => ToSqlOutput::Owned(Value::Integer(a.sum)),
-            None => ToSqlOutput::Owned(Value::Null),
-        })
+        let v = match acc {
+            Some(a) => Value::Integer(a.sum),
+            None => Value::Null,
+        };
+        Ok((v, self.subtype))
     }
 }
 
-impl WindowAggregate<TraceAcc, (ToSqlOutput<'static>, Option<u32>)> for TraceAgg {
-    fn value(&self, acc: Option<&mut TraceAcc>) -> Result<(ToSqlOutput<'static>, Option<u32>)> {
+impl WindowAggregate<TraceAcc, (Value, Option<u32>)> for TraceAgg {
+    fn value(&self, acc: Option<&mut TraceAcc>) -> Result<(Value, Option<u32>)> {
         let n = self.values.fetch_add(1, Ordering::SeqCst) + 1;
         let summary = match &acc {
             Some(a) => format!("Some({}/{})", a.sum, a.count),
@@ -120,8 +117,8 @@ impl WindowAggregate<TraceAcc, (ToSqlOutput<'static>, Option<u32>)> for TraceAgg
             return Err(Error::UserFunctionError(format!("val_err#{n}").into()));
         }
         let out = match acc {
-            Some(a) if a.count > 0 => ToSqlOutput::Owned(Value::Integer(a.sum)),
-            _ => ToSqlOutput::Owned(Value::Null),
+            Some(a) if a.count > 0 => Value::Integer(a.sum),
+            _ => Value::Null,
         };
         Ok((out, self.subtype))
     }
@@ -146,30 +143,40 @@ impl WindowAggregate<TraceAcc, (ToSqlOutput<'static>, Option<u32>)> for TraceAgg
     }
 }
 
-/// A separate wrapper for WindowAggregate so we can reuse `TraceAgg`'s logic
-/// while testing `Aggregate` (returning `ToSqlOutput`) and `WindowAggregate`
-/// (returning `(ToSqlOutput, SubType)`).
 struct WinAgg(TraceAgg);
 
-impl Aggregate<TraceAcc, (ToSqlOutput<'static>, Option<u32>)> for WinAgg {
+impl Aggregate<TraceAcc, (Value, Option<u32>)> for WinAgg {
     fn init(&self, ctx: &mut Context<'_>) -> Result<TraceAcc> {
         self.0.init(ctx)
     }
     fn step(&self, ctx: &mut Context<'_>, acc: &mut TraceAcc) -> Result<()> {
         self.0.step(ctx, acc)
     }
-    fn finalize(&self, ctx: &mut Context<'_>, acc: Option<TraceAcc>) -> Result<(ToSqlOutput<'static>, Option<u32>)> {
-        let out = self.0.finalize(ctx, acc)?;
-        Ok((out, self.0.subtype))
+    fn finalize(&self, ctx: &mut Context<'_>, acc: Option<TraceAcc>) -> Result<(Value, Option<u32>)> {
+        self.0.finalize(ctx, acc)
     }
 }
 
-impl WindowAggregate<TraceAcc, (ToSqlOutput<'static>, Option<u32>)> for WinAgg {
-    fn value(&self, acc: Option<&mut TraceAcc>) -> Result<(ToSqlOutput<'static>, Option<u32>)> {
+impl WindowAggregate<TraceAcc, (Value, Option<u32>)> for WinAgg {
+    fn value(&self, acc: Option<&mut TraceAcc>) -> Result<(Value, Option<u32>)> {
         self.0.value(acc)
     }
     fn inverse(&self, ctx: &mut Context<'_>, acc: &mut TraceAcc) -> Result<()> {
         self.0.inverse(ctx, acc)
+    }
+}
+
+struct ZeroBlobAgg(u64);
+
+impl Aggregate<i64, ZeroBlob> for ZeroBlobAgg {
+    fn init(&self, _: &mut Context<'_>) -> Result<i64> {
+        Ok(0)
+    }
+    fn step(&self, _: &mut Context<'_>, _: &mut i64) -> Result<()> {
+        Ok(())
+    }
+    fn finalize(&self, _: &mut Context<'_>, _: Option<i64>) -> Result<ZeroBlob> {
+        Ok(ZeroBlob(self.0))
     }
 }
 
@@ -405,16 +412,11 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
                 Ok(format!("get={},raw={}", ctx.get_subtype(0), ctx[0].subtype()))
             })?;
             c.create_scalar_function("pass_arg", 1, SUB, |ctx| Ok(ctx.get_arg(0)))?;
-            c.create_scalar_function("pass_arg_enum", 1, SUB, |ctx| {
-                let _ = ctx.len();
-                Ok(ToSqlOutput::Arg(0))
-            })?;
             let q = [
                 "SELECT rd_sub_flag(mk_sub_flag(1))",
                 "SELECT rd_sub_noflag(mk_sub_flag(1))",
                 "SELECT rd_sub_flag(mk_sub_noflag(1))",
                 "SELECT rd_sub_flag(pass_arg(mk_sub_flag(1)))",
-                "SELECT rd_sub_flag(pass_arg_enum(mk_sub_flag(1)))",
                 "SELECT rd_sub_flag(json('{\"a\":1}'))",
                 "SELECT rd_sub_flag(pass_arg(json('{\"a\":1}')))",
             ];
@@ -490,7 +492,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
                     ctx.set_aux(1, 123i64)?;
                     Ok(val(ctx.get_aux::<String>(1)))
                 } else {
-                    let r = ctx.get_or_create_aux(1, |_| Err(std::io::Error::other("aux_fail")));
+                    let r: Result<Arc<i64>> = ctx.get_or_create_aux(1, |_| Err(std::io::Error::other("aux_fail")));
                     Ok(val(r))
                 }
             })?;
@@ -515,13 +517,13 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
             format!("{r} row={d_row} clr={d_clr} fin={d_fin}")
         }
         "fn_return_text_and_blob" => {
-            c.create_scalar_function("ret", 1, UTF8, |ctx| -> Result<ToSqlOutput<'static>> {
+            c.create_scalar_function("ret", 1, UTF8, |ctx| -> Result<ValueRef<'static>> {
                 Ok(match ctx.get::<i64>(0)? {
-                    0 => ToSqlOutput::Borrowed(ValueRef::Text(b"a\0b")),
-                    1 => ToSqlOutput::Borrowed(ValueRef::Blob(b"\x00\xff")),
-                    2 => ToSqlOutput::Owned(Value::Blob(vec![])),
-                    3 => ToSqlOutput::Owned(Value::Text("hi".into())),
-                    _ => ToSqlOutput::Owned(Value::Null),
+                    0 => ValueRef::Text(b"a\0b"),
+                    1 => ValueRef::Blob(b"\x00\xff"),
+                    2 => ValueRef::Blob(b""),
+                    3 => ValueRef::Text(b"hi"),
+                    _ => ValueRef::Null,
                 })
             })?;
             (0..=4)
@@ -530,20 +532,23 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
                 .join(" ; ")
         }
         "fn_return_floats_and_zeroblob" => {
-            c.create_scalar_function("ret", 1, UTF8, |ctx| -> Result<ToSqlOutput<'static>> {
+            c.create_scalar_function("ret_zb", 1, UTF8, |ctx| Ok(ZeroBlob(ctx.get::<i64>(0)? as u64)))?;
+            c.create_scalar_function("ret_f", 1, UTF8, |ctx| -> Result<Value> {
                 Ok(match ctx.get::<i64>(0)? {
-                    0 => ToSqlOutput::ZeroBlob(0),
-                    1 => ToSqlOutput::ZeroBlob(12),
-                    2 => ToSqlOutput::Owned(Value::Real(f64::NAN)),
-                    3 => ToSqlOutput::Owned(Value::Real(f64::INFINITY)),
-                    4 => ToSqlOutput::Owned(Value::Real(f64::NEG_INFINITY)),
-                    _ => ToSqlOutput::Owned(Value::Real(-0.0)),
+                    0 => Value::Real(f64::NAN),
+                    1 => Value::Real(f64::INFINITY),
+                    2 => Value::Real(f64::NEG_INFINITY),
+                    _ => Value::Real(-0.0),
                 })
             })?;
-            (0..=5)
-                .map(|i| val(text(&c, &format!("SELECT typeof(ret({i})) || ':' || coalesce(quote(ret({i})), 'NULL') || ':' || coalesce(length(ret({i})), -1)"))))
-                .collect::<Vec<_>>()
-                .join(" ; ")
+            let mut v = vec![
+                val(text(&c, "SELECT typeof(ret_zb(0)) || ':' || length(ret_zb(0))")),
+                val(text(&c, "SELECT typeof(ret_zb(12)) || ':' || length(ret_zb(12))")),
+            ];
+            for i in 0..=3 {
+                v.push(val(text(&c, &format!("SELECT typeof(ret_f({i})) || ':' || coalesce(quote(ret_f({i})), 'NULL')"))));
+            }
+            v.join(" ; ")
         }
         "fn_error_variants" => {
             c.create_scalar_function("errfn", 1, UTF8, |ctx| -> Result<i64> {
@@ -647,10 +652,7 @@ pub fn run(case: &str, _: &Path) -> Result<Option<String>> {
         }
         "agg_return_zeroblob_and_subtype" => {
             c.execute_batch("CREATE TABLE t(x INTEGER); INSERT INTO t VALUES (10),(20);")?;
-            let l_zb = log();
-            let mut agg_zb = TraceAgg::new(&l_zb, FailAt::None);
-            agg_zb.zero_blob = Some(4);
-            c.create_aggregate_function("ea_zb", 1, UTF8, agg_zb)?;
+            c.create_aggregate_function("ea_zb", 1, UTF8, ZeroBlobAgg(4))?;
             let zb = val(text(&c, "SELECT typeof(ea_zb(x)) || ':' || length(ea_zb(x)) FROM t"));
             c.create_aggregate_function("sub_agg", 1, SUB, SubAgg(Some(9)))?;
             c.create_scalar_function("get_sub", 1, SUB, |ctx| Ok(ctx.get_subtype(0) as i64))?;
