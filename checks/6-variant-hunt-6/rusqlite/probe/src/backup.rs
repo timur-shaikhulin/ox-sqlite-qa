@@ -18,6 +18,8 @@ pub const CASES: &[&str] = &[
     "backup_page_size_65536_to_512_multipiece",
     "backup_page_size_mismatch_empty_to_nonempty",
     "backup_page_size_mismatch_nonempty_mem_to_mem",
+    "backup_page_size_mismatch_file_nonempty_wal_and_del",
+    "backup_empty_0_page_to_wal_same_and_diff_page_size",
     "backup_wal_to_delete_and_delete_to_wal",
     "backup_wal_to_memory_and_memory_to_wal",
     "backup_same_conn_source_write_mid_backup_file",
@@ -321,6 +323,40 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             }
             out.join(" ")
         }
+        "backup_page_size_mismatch_file_nonempty_wal_and_del" => {
+            let from = Connection::open(dir.join("from512.db"))?;
+            from.execute_batch("PRAGMA page_size=512;")?;
+            fill_big(&from, 1800, 1000)?;
+            let mut out = Vec::new();
+            for mode in ["DELETE", "WAL"] {
+                let mut to = Connection::open(dir.join(format!("to_{mode}.db")))?;
+                to.query_row(&format!("PRAGMA journal_mode={mode}"), [], |_| Ok(()))?;
+                to.execute_batch("PRAGMA page_size=65536; CREATE TABLE old(x); INSERT INTO old VALUES(1);")?;
+                let r = Backup::new(&from, &mut to).and_then(|b| {
+                    let s1 = sr_str(&b.step(400));
+                    let s2 = sr_str(&b.step(-1));
+                    Ok(format!("{s1},{s2}"))
+                });
+                let ps = int(&to, "PRAGMA page_size")?;
+                let ic = text(&to, "PRAGMA integrity_check")?;
+                out.push(format!("{mode}:{}:ps={ps}:ic={ic}", match r { Ok(s) => s, Err(e) => full(&e) }));
+            }
+            out.join(" ")
+        }
+        "backup_empty_0_page_to_wal_same_and_diff_page_size" => {
+            let mut out = Vec::new();
+            for ps in [1024, 4096] {
+                let from = Connection::open(dir.join(format!("e_{ps}.db")))?;
+                from.execute_batch(&format!("PRAGMA page_size={ps};"))?;
+                let mut to = Connection::open(dir.join(format!("w_{ps}.db")))?;
+                to.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
+                to.execute_batch("CREATE TABLE x(a); INSERT INTO x VALUES(1);")?;
+                let r = Backup::new(&from, &mut to).and_then(|b| b.step(-1));
+                let sc = int(&to, "SELECT count(*) FROM sqlite_schema")?;
+                out.push(format!("{ps}:{}:sc={sc}", sr_str(&r)));
+            }
+            out.join(" ")
+        }
         "backup_wal_to_delete_and_delete_to_wal" => {
             let w = Connection::open(dir.join("wal.db"))?;
             w.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
@@ -435,7 +471,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let p1 = prog_str(b.progress());
             other.execute_batch(
                 "BEGIN;
-                 WITH RECURSIVE r(i) AS (SELECT 201 UNION ALL SELECT i+1 FROM r WHERE i<=2500)
+                 WITH RECURSIVE r(i) AS (SELECT 202 UNION ALL SELECT i+1 FROM r WHERE i<=2500)
                  INSERT INTO t SELECT i, zeroblob(1100) FROM r;
                  COMMIT;",
             )?;

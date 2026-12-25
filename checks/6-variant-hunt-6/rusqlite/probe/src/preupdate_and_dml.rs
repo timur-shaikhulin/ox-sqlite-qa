@@ -22,6 +22,7 @@ pub const CASES: &[&str] = &[
     "or_fail_commit_busy_with_busy_handler",
     "or_fail_deferred_fk_and_rollback_hook_with_busy_handler",
     "or_fail_in_explicit_tx_vs_autocommit",
+    "or_fail_trigger_raise_fail_and_abort_with_busy_handler",
     "stmt_step_row_small_large_mixed_types",
     "stmt_step_row_query_reset_restep",
     "stmt_step_row_with_returning_and_busy_handler",
@@ -373,8 +374,8 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
         "or_fail_in_explicit_tx_vs_autocommit" => {
             let mut c = Connection::open(dir.join("tx.db"))?;
             c.busy_handler(Some(|_| false))?;
-            c.commit_hook(Some(|| true))?;
             c.execute_batch("CREATE TABLE t(a UNIQUE); INSERT INTO t VALUES(1);")?;
+            c.commit_hook(Some(|| true))?;
             let r_auto = c.execute("INSERT OR FAIL INTO t VALUES(2), (1)", []);
             c.execute_batch("BEGIN")?;
             let r_tx = c.execute("INSERT OR FAIL INTO t VALUES(3), (1)", []);
@@ -382,6 +383,24 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.commit_hook(None::<fn() -> bool>)?;
             let cnt = int(&c, "SELECT count(*) FROM t")?;
             format!("auto={} tx={} commit={} cnt={cnt}", val(r_auto), val(r_tx), val(r_commit))
+        }
+        "or_fail_trigger_raise_fail_and_abort_with_busy_handler" => {
+            let mut c = Connection::open(dir.join("trig.db"))?;
+            c.busy_handler(Some(|_| false))?;
+            c.execute_batch(
+                "CREATE TABLE t(a INT UNIQUE);
+                 INSERT INTO t VALUES(1);
+                 CREATE TRIGGER tr_ins BEFORE INSERT ON t WHEN NEW.a = 10 BEGIN SELECT RAISE(FAIL, 'trig fail'); END;
+                 CREATE TRIGGER tr_ab BEFORE INSERT ON t WHEN NEW.a = 20 BEGIN SELECT RAISE(ABORT, 'trig abort'); END;",
+            )?;
+            let r_fail = c.execute("INSERT OR FAIL INTO t VALUES(2), (10)", []);
+            let cnt1 = int(&c, "SELECT count(*) FROM t")?;
+            c.commit_hook(Some(|| true))?;
+            let r_fail_hook = c.execute("INSERT OR FAIL INTO t VALUES(3), (10)", []);
+            let r_ab_hook = c.execute("INSERT OR FAIL INTO t VALUES(4), (20)", []);
+            c.commit_hook(None::<fn() -> bool>)?;
+            let cnt2 = int(&c, "SELECT count(*) FROM t")?;
+            format!("fail={} cnt1={cnt1} fail_hook={} ab_hook={} cnt2={cnt2}", val(r_fail), val(r_fail_hook), val(r_ab_hook))
         }
         "stmt_step_row_small_large_mixed_types" => {
             let c = memory()?;

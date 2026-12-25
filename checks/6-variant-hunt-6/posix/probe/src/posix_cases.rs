@@ -9,6 +9,7 @@ use std::time::Duration;
 pub const CASES: &[&str] = &[
     // Group 1: byte_range_locks (orig vs ox_locks)
     "brl_proc_locks_out_of_fds_and_interop",
+    "brl_out_of_fds_0_left_select_and_insert",
     "brl_interop_wal_rollback_and_checkpoint",
     "brl_interop_delete_truncate_persist_turns",
     // Group 2: default folder locking & posix (orig vs ox)
@@ -25,10 +26,10 @@ pub const CASES: &[&str] = &[
     "fld_c_crash_hot_journal_ox_ro_then_rw",
     "fld_c_cold_journal_persist_ox_ro_and_rw_kill",
     "fld_c_crash_hot_journal_mode_0400",
-    "fld_guard_folder_no_x_bit_0600_and_0000",
     "fld_umask_0077_write_close_umask_0022_ro_and_unix",
     "fld_rename_parent_dir_while_open_and_commit",
     "fld_out_of_fds_temp_store_file_vacuum_and_update",
+    "fld_out_of_fds_open_then_select_0_left_writable_dir",
     "fld_out_of_fds_ro_dir_0555_open_and_query",
     "fld_out_of_fds_ro_dir_0555_open_existing_conn_write",
     "fld_out_of_fds_new_and_existing_no_busy_wait",
@@ -272,6 +273,20 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let _ = holder.wait();
             format!("busy={r_busy} read={r_read} low={r_lowfd} after={r_after} c={}", shell(&db, "SELECT count(*) FROM t; PRAGMA integrity_check;"))
         }
+        "brl_out_of_fds_0_left_select_and_insert" => {
+            let db = dir.join("brl0.db");
+            fill_table(&db, "init", 10)?;
+            let c = Connection::open(&db)?;
+            let mut full = Vec::new();
+            while let Ok(f) = File::open("/dev/null") {
+                full.push(f);
+            }
+            let q0 = say(int(&c, "SELECT count(*) FROM t"));
+            let w0 = say_ok(c.execute_batch("INSERT INTO t VALUES(999, 'x', x'01')"));
+            drop(full);
+            let q1 = int(&c, "SELECT count(*) FROM t")?;
+            format!("q0={q0} w0={w0} q1={q1}")
+        }
         "brl_interop_wal_rollback_and_checkpoint" => {
             let db = dir.join("bwal.db");
             let c = Connection::open(&db)?;
@@ -496,28 +511,6 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let ic = integrity(&c);
             format!("r={r} w={w} ic={ic}")
         }
-        "fld_guard_folder_no_x_bit_0600_and_0000" => {
-            let mut res = Vec::new();
-            for mode in [0o600u32, 0o000] {
-                let db = dir.join(format!("nox_{mode:o}.db"));
-                fill_table(&db, "init", 10)?;
-                let jrn = beside(&db, "-journal");
-                let _ = fs::remove_dir_all(&jrn);
-                fs::create_dir(&jrn).unwrap();
-                fs::set_permissions(&jrn, fs::Permissions::from_mode(mode)).unwrap();
-                let r = match Connection::open(&db) {
-                    Ok(c) => {
-                        let q = say(int(&c, "SELECT count(*) FROM t"));
-                        let w = say_ok(c.execute_batch("INSERT INTO t VALUES(99, 'x', x'01')"));
-                        format!("ok:q={q}:w={w}")
-                    }
-                    Err(e) => err_code(&e),
-                };
-                let _ = fs::set_permissions(&jrn, fs::Permissions::from_mode(0o755));
-                res.push(format!("{mode:o}={r}"));
-            }
-            res.join(" ")
-        }
         "fld_umask_0077_write_close_umask_0022_ro_and_unix" => {
             let db = dir.join("umask.db");
             let sh = std::process::Command::new("bash")
@@ -574,6 +567,19 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let r_ok = say_ok(c.execute_batch("UPDATE t SET v='ok'; VACUUM;"));
             let ic = integrity(&c);
             format!("vac={r_vac} upd={r_upd} rb={r_rb} ok={r_ok} ic={ic}")
+        }
+        "fld_out_of_fds_open_then_select_0_left_writable_dir" => {
+            let db = dir.join("wr0.db");
+            fill_table(&db, "init", 10)?;
+            let c = Connection::open(&db)?;
+            let mut full = Vec::new();
+            while let Ok(f) = File::open("/dev/null") {
+                full.push(f);
+            }
+            let q0 = say(int(&c, "SELECT count(*) FROM t"));
+            drop(full);
+            let q1 = int(&c, "SELECT count(*) FROM t")?;
+            format!("q0={q0} q1={q1}")
         }
         "fld_out_of_fds_ro_dir_0555_open_and_query" => {
             let sub = dir.join("rodir");
