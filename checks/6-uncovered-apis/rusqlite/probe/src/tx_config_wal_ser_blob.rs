@@ -33,10 +33,10 @@ static STATIC_EMPTY: &[u8] = b"";
 pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
     let out = match case {
         "tx_unchecked_and_behavior" => {
-            let c = memory()?;
+            let mut c = memory()?;
             c.execute_batch("CREATE TABLE t(x INT);")?;
+            c.set_transaction_behavior(TransactionBehavior::Immediate);
             let mut tx = c.unchecked_transaction()?;
-            tx.set_transaction_behavior(TransactionBehavior::Immediate);
             let b0 = tx.drop_behavior();
             tx.execute("INSERT INTO t VALUES(1)", [])?;
             tx.set_drop_behavior(DropBehavior::Commit);
@@ -62,13 +62,13 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                 sp2.execute("INSERT INTO t VALUES(2)", [])?;
                 sp2.set_drop_behavior(DropBehavior::Rollback);
             }
+            sp1.set_drop_behavior(DropBehavior::Commit);
+            drop(sp1);
             {
-                let mut sp3 = Savepoint::with_name(&mut sp1, "sp_commit")?;
+                let mut sp3 = Savepoint::with_name(&mut c, "sp_commit")?;
                 sp3.execute("INSERT INTO t VALUES(3)", [])?;
                 sp3.set_drop_behavior(DropBehavior::Commit);
             }
-            sp1.set_drop_behavior(DropBehavior::Commit);
-            drop(sp1);
             let rows = c.query_row("SELECT group_concat(x, ',') FROM (SELECT x FROM t ORDER BY x)", [], |r| r.get::<_, String>(0))?;
             format!("db0={db0:?} rows={rows}")
         }
@@ -133,7 +133,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
             let l = log();
             let lcb = l.clone();
-            c.wal_hook(Some(move |_, pages: i32| {
+            c.wal_hook(Some(move |_: &mut Wal, pages: i32| {
                 push(&lcb, format!("p={pages}"));
                 Ok(())
             }))?;
@@ -166,6 +166,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             match c1.serialize("main")? {
                 Data::Owned(d) => c_rw.deserialize("main", d, false)?,
                 Data::Shared(d) => c_rw.deserialize_read_exact("main", &mut Cursor::new(d.to_vec()), d.len(), false)?,
+                _ => unreachable!(),
             }
             c_rw.execute("INSERT INTO t VALUES(2,'world')", [])?;
             let cnt_rw = int(&c_rw, "SELECT count(*) FROM t")?;
