@@ -272,7 +272,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
         }
         "fld_zero_page_select_rollback_then_orig" => {
             let db = dir.join("zpsr.db");
-            let c = Connection::open(&db)?;
+            let c = open_uri(&format!("file:{}?vfs=unix", db.display()), OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
             let b1 = say_ok(c.execute_batch("BEGIN; SELECT count(*) FROM sqlite_schema;"));
             let rb = say_ok(c.execute_batch("ROLLBACK;"));
             let sh = shell(&db, "CREATE TABLE theirs(x INT); INSERT INTO theirs VALUES (11);");
@@ -285,8 +285,8 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let main_db = dir.join("zm.db");
             let aux_db = dir.join("za.db");
             Connection::open(&main_db)?.execute_batch("CREATE TABLE m(x INT); INSERT INTO m VALUES (1);")?;
-            let c = Connection::open(&main_db)?;
-            c.execute("ATTACH ?1 AS aux", [&aux_db.display().to_string()])?;
+            let c = open_uri(&format!("file:{}?vfs=unix", main_db.display()), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            c.execute("ATTACH ?1 AS aux", [&format!("file:{}?vfs=unix", aux_db.display())])?;
             // aux_db has 0 pages while main_db has pages
             let sh = shell(&aux_db, "CREATE TABLE t_ext(x INT); INSERT INTO t_ext VALUES (5);");
             let wr = say_ok(c.execute_batch("BEGIN; INSERT INTO main.m VALUES (2); CREATE TABLE aux.t_mine(x INT); INSERT INTO aux.t_mine VALUES (6); COMMIT;"));
@@ -299,8 +299,8 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let aux_db = dir.join("ba.db");
             Connection::open(&main_db)?.execute_batch("CREATE TABLE m(x INT); INSERT INTO m VALUES (1);")?;
             Connection::open(&aux_db)?.execute_batch("CREATE TABLE a0(x INT); INSERT INTO a0 VALUES (10);")?;
-            let c = Connection::open(&main_db)?;
-            c.execute("ATTACH ?1 AS aux", [&aux_db.display().to_string()])?;
+            let c = open_uri(&format!("file:{}?vfs=unix", main_db.display()), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            c.execute("ATTACH ?1 AS aux", [&format!("file:{}?vfs=unix", aux_db.display())])?;
             let sh = shell(&aux_db, "CREATE TABLE t_ext(x INT); INSERT INTO t_ext VALUES (5);");
             let wr = say_ok(c.execute_batch("BEGIN; INSERT INTO main.m VALUES (2); CREATE TABLE aux.t_mine(x INT); INSERT INTO aux.t_mine VALUES (6); COMMIT;"));
             let q = say(int(&c, "SELECT (SELECT sum(x) FROM main.m) + (SELECT sum(x) FROM aux.t_ext) + (SELECT sum(x) FROM aux.t_mine)"));

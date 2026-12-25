@@ -83,7 +83,7 @@ unsafe impl VTab for ErrTab {
         let _ = info.set_idx_str("p");
         Ok(true)
     }
-    fn open(&mut self) -> Result<ErrCur> {
+    fn open(&self) -> Result<ErrCur> {
         self.0.check("open")?;
         Ok(ErrCur(self.0.clone()))
     }
@@ -120,7 +120,7 @@ impl VTab for ErrTab {
         info.set_idx_str("p");
         Ok(true)
     }
-    fn open(&mut self) -> Result<ErrCur> {
+    fn open(&self) -> Result<ErrCur> {
         self.0.check("open")?;
         Ok(ErrCur(self.0.clone()))
     }
