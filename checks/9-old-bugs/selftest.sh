@@ -36,6 +36,10 @@ sp() { printf 'DIFF\\tcase_a\\tr %s; n=1; 1 ms, 1 ms\\tr 1; n=1; 4 ms, 3 ms; rat
 expect "slow, below its limit" a fixed-slow 5 "SLOW: 3.80 times" 0 1 "$(sp 1 3.80)"
 expect "slow, above its limit" a fixed-slow 5 "IS BACK" 1 2 "$(sp 1 5.10)"
 expect "slow, another result too" a fixed-slow 5 "IS BACK" 1 2 "$(sp 2 3.80)"
+# the same as the part tz of checks/6-variant-hunt-2 writes it, from a real run
+tz() { printf 'DIFF\\tcase_a\\trc=0 400000|%s; rows=400000; 83.1 ms (best of 5), 82.2 ms (best of 5)\\trc=0 400000|68; rows=400000; 268.3 ms (best of 5), 267.1 ms (best of 5); ratio 3.23x, 3.25x\\n' "$1"; }
+expect "slow, the part tz" a fixed-slow 5 "SLOW: 3.25 times" 0 1 "$(tz 68)"
+expect "slow, the part tz, another result" a fixed-slow 5 "IS BACK" 1 2 "$(tz 69)"
 script time "prog 'time_a'"; script time_b "prog 'time_b'"
 t="the original's time\\tmore than 3 times the original's time\\n"
 expect "slow by the output, below" time fixed-slow 5 "SLOW: 4.00 times" 0 1 "DIFF\\ttime_a\\t$t"

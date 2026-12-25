@@ -271,21 +271,21 @@ fn time(case: &str, dir: &Path) -> Result<u128> {
     let store = own::load(&c)?;
     let mut array: Option<Rc<Vec<Value>>> = None;
     let sql = match case {
-        "time_series_count" => "SELECT count(*) FROM generate_series(1, 8000000)",
-        "time_series_sum" => "SELECT sum(value) FROM generate_series(1, 5000000)",
-        "time_series_where" => "SELECT count(*) FROM generate_series(1, 5000000) WHERE value % 7 = 3",
+        "time_series_count" => "SELECT count(*) FROM generate_series(1, 16000000)",
+        "time_series_sum" => "SELECT sum(value) FROM generate_series(1, 10000000)",
+        "time_series_where" => "SELECT count(*) FROM generate_series(1, 10000000) WHERE value % 7 = 3",
         "time_array_sum" => {
-            array = Some(Rc::new((0..4_000_000).map(Value::Integer).collect()));
+            array = Some(Rc::new((0..8_000_000).map(Value::Integer).collect()));
             "SELECT sum(value) FROM rarray(?1)"
         }
         "time_array_lengths" => {
-            array = Some(Rc::new((0..2_000_000).map(|i| Value::Text(format!("name {i}"))).collect()));
+            array = Some(Rc::new((0..4_000_000).map(|i| Value::Text(format!("name {i}"))).collect()));
             "SELECT sum(length(value)) FROM rarray(?1)"
         }
         "time_csv_count" | "time_csv_lengths" => {
             let path = dir.join("many.csv");
             let mut f = std::io::BufWriter::new(std::fs::File::create(&path).expect("the file"));
-            (0..800_000).for_each(|i| writeln!(f, "{i},name {i},{}.5,\"quoted, {i}\"", i * 7).expect("a row"));
+            (0..1_600_000).for_each(|i| writeln!(f, "{i},name {i},{}.5,\"quoted, {i}\"", i * 7).expect("a row"));
             f.into_inner().expect("the file");
             c.execute_batch(&format!("CREATE VIRTUAL TABLE v USING csv(filename='{}')", path.display()))?;
             if case == "time_csv_count" { "SELECT count(*) FROM v" } else { "SELECT sum(length(c1) + length(c3)) FROM v" }

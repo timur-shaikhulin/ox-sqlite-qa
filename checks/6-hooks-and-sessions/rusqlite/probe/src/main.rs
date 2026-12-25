@@ -212,8 +212,8 @@ fn time(case: &str) -> Result<()> {
     let million = 1_000_000;
     let mut c = match case {
         "time_commit_hook" | "time_authorizer" => filled(1, 9)?,
-        "time_preupdate_update_large_unread" => filled(500, 1_000_000)?,
-        "time_progress_every_1000" => filled(3 * million, 9)?,
+        "time_preupdate_update_large_unread" => filled(900, 1_000_000)?,
+        "time_progress_every_1000" => filled(6 * million, 9)?,
         _ => filled(million, 9)?,
     };
     let sql = match case {
@@ -280,12 +280,12 @@ fn time_blob(case: &str) -> Result<()> {
     let start = Instant::now();
     match case {
         "time_blob_read_8" => {
-            for i in 0..5_000_000 {
+            for i in 0..12_000_000 {
                 blob.read_at(&mut buf[..8], i % 90)?;
             }
         }
         "time_blob_write_8" => {
-            for i in 0..5_000_000 {
+            for i in 0..12_000_000 {
                 blob.write_at(&buf[..8], i % 90)?;
             }
         }
@@ -295,7 +295,7 @@ fn time_blob(case: &str) -> Result<()> {
             }
         }
         _ => {
-            for i in 0..2_500_000 {
+            for i in 0..5_000_000 {
                 blob.reopen(1 + i % 1000)?;
             }
         }
