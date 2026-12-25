@@ -1,0 +1,42 @@
+diff --git a/glean-core/src/database/sqlite/connection.rs b/glean-core/src/database/sqlite/connection.rs
+index badf86f5..3808a9ea 100644
+--- a/glean-core/src/database/sqlite/connection.rs
++++ b/glean-core/src/database/sqlite/connection.rs
+@@ -43,6 +43,13 @@ pub trait ConnectionOpener {
+     }
+ }
+ 
++/// Scratch: makes each database call slower, with any engine.
++fn slow(name: &str) {
++    if let Some(us) = std::env::var(name).ok().and_then(|v| v.parse().ok()) {
++        std::thread::sleep(std::time::Duration::from_micros(us));
++    }
++}
++
+ /// A thread-safe wrapper around a connection to a physical SQLite database.
+ pub struct Connection {
+     /// The inner connection.
+@@ -60,6 +67,7 @@ impl Connection {
+             | OpenFlags::SQLITE_OPEN_CREATE         // Create if it doesn't exist
+             | OpenFlags::SQLITE_OPEN_READ_WRITE; // opened for reading and writing
+ 
++        slow("SLOW_OPEN");
+         let mut conn = rusqlite::Connection::open_with_flags(path, flags)?;
+         O::setup(&mut conn)?;
+ 
+@@ -102,6 +110,7 @@ impl Connection {
+         f: impl FnOnce(&rusqlite::Connection) -> Result<T, E>,
+     ) -> Result<T, E> {
+         let conn = self.conn.lock().unwrap();
++        slow("SLOW_READ");
+         f(&conn)
+     }
+ 
+@@ -113,6 +122,7 @@ impl Connection {
+         let mut conn = self.conn.lock().unwrap();
+         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+         let result = f(&mut tx)?;
++        slow("SLOW_WRITE");
+         tx.commit()?;
+         Ok(result)
+     }
