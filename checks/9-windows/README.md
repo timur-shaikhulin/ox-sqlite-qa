@@ -38,7 +38,7 @@ What would fail is run once more; the table says so if the second try was good. 
 
 - **Memory (#177).** ox-sqlite gives a database on Windows 64 to 512 MiB to begin with, less the more databases are open, and more only between two calls. Alone on this runner a database begins with enough for all statements here, `VACUUM` with `temp_store=memory` included, which failed under Wine. Beside 7 others the first try fails, as ox-sqlite's README says, and the second works. A second try that fails too is not accepted.
 - **Processes.** By default a process that can write keeps the others away from the file for as long as it has it open. They get "database is locked", other SQLite programs "disk I/O error" (266), already when they open it. With `vfs=unix` processes share a file that is not in WAL mode, and with `byte_range_locks` too they share it with SQLite's C, just as C does. A file in WAL mode is not shared in any of these ways.
-- **An open file that is renamed, deleted or replaced (#184).** Commits after it fail, except in WAL mode: there they say ok, and the rows go to a file that no longer has the name.
+- **An open file that is renamed, deleted or replaced (#184).** Commits after it fail, except in WAL mode: there they say ok, though no file has that name any more, or another file has it.
 
 ## Not in here
 
