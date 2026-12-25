@@ -1,0 +1,19 @@
+# A measurement on a branch of its own, not to be merged (ox-sqlite issue 181).
+name: Scratch, many open files on Windows
+on:
+  push:
+    branches: [scratch/windows-open-files]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable --no-self-update && rustup default stable && rustc -V
+      - shell: bash
+        env:
+          V25: 2b440a3839d1347dd9f86ce60bd93a80057cc183
+          V27: d292bae29aa4cc52aed615b74c0bc9bbd5e6cbcd
+        run: scratch/windows-open-files/run.sh
