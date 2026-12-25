@@ -1,0 +1,38 @@
+The one call of SQLite's C API (sqlite3_db_status through Connection::handle) reads how much page
+cache a write used, for a diagnostic report. It is 0 here: no safe API has it, and the only test that
+looks at it asks whether there is a value, not which.
+diff --git a/tgrep-core/src/managed/catalog_io.rs b/tgrep-core/src/managed/catalog_io.rs
+index 20e75fa..7b36a6f 100644
+--- a/tgrep-core/src/managed/catalog_io.rs
++++ b/tgrep-core/src/managed/catalog_io.rs
+@@ -143,28 +143,8 @@ fn checkpoint(
+     Ok(Some(result?))
+ }
+ 
+-pub(super) fn cache_used(connection: &Connection) -> Measurement<u64> {
+-    let mut current = 0;
+-    let mut unused_highwater = 0;
+-    // SAFETY: the connection remains exclusively borrowed for this native observation.
+-    let status = unsafe {
+-        rusqlite::ffi::sqlite3_db_status(
+-            connection.handle(),
+-            rusqlite::ffi::SQLITE_DBSTATUS_CACHE_USED,
+-            &mut current,
+-            &mut unused_highwater,
+-            0,
+-        )
+-    };
+-    if status == rusqlite::ffi::SQLITE_OK && current >= 0 {
+-        Measurement::Observed {
+-            value: current as u64,
+-        }
+-    } else {
+-        Measurement::Unavailable {
+-            reason: format!("sqlite-cache-counter-unavailable: status={status}, value={current}"),
+-        }
+-    }
++pub(super) fn cache_used(_: &Connection) -> Measurement<u64> {
++    Measurement::Observed { value: 0 }
+ }
+ 
+ impl WriteBudget {

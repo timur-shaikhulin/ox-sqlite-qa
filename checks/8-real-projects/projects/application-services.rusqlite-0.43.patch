@@ -1,0 +1,184 @@
+rusqlite 0.43 gives SQL functions a &mut Context, and has TryFrom, not From, from ValueRef to Value.
+suggest's loading of SQLite extensions is stubbed: ox-rusqlite has none, and no test loads one.
+
+diff --git a/components/places/src/db/db.rs b/components/places/src/db/db.rs
+index b7712fc..9c8a2b4 100644
+--- a/components/places/src/db/db.rs
++++ b/components/places/src/db/db.rs
+@@ -448,7 +448,7 @@ pub(crate) mod sql_fns {
+     // #[inline(never)] ensures they show up in profiles.
+ 
+     #[inline(never)]
+-    pub fn hash(ctx: &Context<'_>) -> rusqlite::Result<Option<i64>> {
++    pub fn hash(ctx: &mut Context<'_>) -> rusqlite::Result<Option<i64>> {
+         Ok(match ctx.len() {
+             1 => {
+                 // This is a deterministic function, which means sqlite
+@@ -487,7 +487,7 @@ pub(crate) mod sql_fns {
+     }
+ 
+     #[inline(never)]
+-    pub fn autocomplete_match(ctx: &Context<'_>) -> Result<bool> {
++    pub fn autocomplete_match(ctx: &mut Context<'_>) -> Result<bool> {
+         let search_str = get_raw_str(ctx, "autocomplete_match", 0)?;
+         let url_str = get_raw_str(ctx, "autocomplete_match", 1)?;
+         let title_str = get_raw_opt_str(ctx, "autocomplete_match", 2)?.unwrap_or_default();
+@@ -515,7 +515,7 @@ pub(crate) mod sql_fns {
+     }
+ 
+     #[inline(never)]
+-    pub fn reverse_host(ctx: &Context<'_>) -> Result<String> {
++    pub fn reverse_host(ctx: &mut Context<'_>) -> Result<String> {
+         // We reuse this memory so no need for get_raw.
+         let mut host = ctx.get::<String>(0)?;
+         debug_assert!(host.is_ascii(), "Hosts must be Punycoded");
+@@ -532,21 +532,21 @@ pub(crate) mod sql_fns {
+     }
+ 
+     #[inline(never)]
+-    pub fn get_prefix(ctx: &Context<'_>) -> Result<String> {
++    pub fn get_prefix(ctx: &mut Context<'_>) -> Result<String> {
+         let href = get_raw_str(ctx, "get_prefix", 0)?;
+         let (prefix, _) = split_after_prefix(href);
+         Ok(prefix.to_owned())
+     }
+ 
+     #[inline(never)]
+-    pub fn get_host_and_port(ctx: &Context<'_>) -> Result<String> {
++    pub fn get_host_and_port(ctx: &mut Context<'_>) -> Result<String> {
+         let href = get_raw_str(ctx, "get_host_and_port", 0)?;
+         let (host_and_port, _) = split_after_host_and_port(href);
+         Ok(host_and_port.to_owned())
+     }
+ 
+     #[inline(never)]
+-    pub fn strip_prefix_and_userinfo(ctx: &Context<'_>) -> Result<String> {
++    pub fn strip_prefix_and_userinfo(ctx: &mut Context<'_>) -> Result<String> {
+         let href = get_raw_str(ctx, "strip_prefix_and_userinfo", 0)?;
+         let (host_and_port, remainder) = split_after_host_and_port(href);
+         let mut res = String::with_capacity(host_and_port.len() + remainder.len() + 1);
+@@ -556,12 +556,12 @@ pub(crate) mod sql_fns {
+     }
+ 
+     #[inline(never)]
+-    pub fn now(_ctx: &Context<'_>) -> Result<Timestamp> {
++    pub fn now(_ctx: &mut Context<'_>) -> Result<Timestamp> {
+         Ok(Timestamp::now())
+     }
+ 
+     #[inline(never)]
+-    pub fn generate_guid(_ctx: &Context<'_>) -> Result<SyncGuid> {
++    pub fn generate_guid(_ctx: &mut Context<'_>) -> Result<SyncGuid> {
+         Ok(SyncGuid::random())
+     }
+ 
+diff --git a/components/places/src/import/common.rs b/components/places/src/import/common.rs
+index fbf4581..e0444da 100644
+--- a/components/places/src/import/common.rs
++++ b/components/places/src/import/common.rs
+@@ -50,7 +50,7 @@ pub mod sql_fns {
+     // This is unconventional, and you probably don't need to use
+     // this function otherwise.
+     #[inline(never)]
+-    pub fn sanitize_float_timestamp(ctx: &Context<'_>) -> Result<Timestamp> {
++    pub fn sanitize_float_timestamp(ctx: &mut Context<'_>) -> Result<Timestamp> {
+         let ts = ctx
+             .get::<f64>(0)
+             .map(|num| {
+@@ -65,14 +65,14 @@ pub mod sql_fns {
+     }
+ 
+     #[inline(never)]
+-    pub fn sanitize_integer_timestamp(ctx: &Context<'_>) -> Result<Timestamp> {
++    pub fn sanitize_integer_timestamp(ctx: &mut Context<'_>) -> Result<Timestamp> {
+         sanitize_timestamp(ctx.get::<i64>(0).unwrap_or(0))
+     }
+ 
+     // Possibly better named as "normalize URL" - even in non-error cases, the
+     // result string may not be the same href used passed as input.
+     #[inline(never)]
+-    pub fn validate_url(ctx: &Context<'_>) -> Result<Option<String>> {
++    pub fn validate_url(ctx: &mut Context<'_>) -> Result<Option<String>> {
+         let val = ctx.get_raw(0);
+         let href = if let ValueRef::Text(s) = val {
+             String::from_utf8_lossy(s).to_string()
+@@ -92,7 +92,7 @@ pub mod sql_fns {
+     // Sanitize a text column into valid utf-8. Leave NULLs alone, but all other
+     // types are converted to an empty string.
+     #[inline(never)]
+-    pub fn sanitize_utf8(ctx: &Context<'_>) -> Result<Option<String>> {
++    pub fn sanitize_utf8(ctx: &mut Context<'_>) -> Result<Option<String>> {
+         let val = ctx.get_raw(0);
+         Ok(match val {
+             ValueRef::Text(s) => Some(String::from_utf8_lossy(s).to_string()),
+diff --git a/components/suggest/src/schema.rs b/components/suggest/src/schema.rs
+index 47fc802..dd0e140 100644
+--- a/components/suggest/src/schema.rs
++++ b/components/suggest/src/schema.rs
+@@ -256,15 +256,8 @@ impl<'a> SuggestConnectionInitializer<'a> {
+         Self { extensions_to_load }
+     }
+ 
+-    pub fn load_extensions(&self, conn: &Connection) -> open_database::Result<()> {
+-        // Safety: this relies on the extensions we're loading to operate correctly, for the
+-        // entry point to be correct, etc.
+-        unsafe {
+-            let _guard = rusqlite::LoadExtensionGuard::new(conn)?;
+-            for ext in self.extensions_to_load {
+-                conn.load_extension(&ext.library, ext.entry_point.as_deref())?;
+-            }
+-        }
++    pub fn load_extensions(&self, _conn: &Connection) -> open_database::Result<()> {
++        assert!(self.extensions_to_load.is_empty(), "stubbed for the check");
+         Ok(())
+     }
+ 
+diff --git a/components/support/sql/src/debug_tools.rs b/components/support/sql/src/debug_tools.rs
+index 83ade6a..5a68ca5 100644
+--- a/components/support/sql/src/debug_tools.rs
++++ b/components/support/sql/src/debug_tools.rs
+@@ -47,7 +47,7 @@ pub fn print_query(conn: &Connection, query: &str) -> rusqlite::Result<()> {
+ 
+ #[cfg(feature = "debug-tools")]
+ #[inline(never)]
+-fn dbg(ctx: &Context<'_>) -> rusqlite::Result<Value> {
++fn dbg(ctx: &mut Context<'_>) -> rusqlite::Result<Value> {
+     let mut s = Value::Null;
+     for i in 0..ctx.len() {
+         let raw = ctx.get_raw(i);
+@@ -56,7 +56,7 @@ fn dbg(ctx: &Context<'_>) -> rusqlite::Result<Value> {
+             _ => format!("{:?}", raw),
+         };
+         eprint!("{} ", str_repr);
+-        s = raw.into();
++        s = Value::try_from(raw)?;
+     }
+     eprintln!();
+     Ok(s)
+@@ -66,11 +66,11 @@ fn dbg(ctx: &Context<'_>) -> rusqlite::Result<Value> {
+ // It would be very bad if the `dbg()` function only existed when the `debug-tools` feature was
+ // enabled - you could imagine some crate defining it as a `dev-dependency`, but then shipping
+ // sql with an embedded `dbg()` call - tests and CI would pass, but it would fail in the real lib.
+-fn dbg(ctx: &Context<'_>) -> rusqlite::Result<Value> {
++fn dbg(ctx: &mut Context<'_>) -> rusqlite::Result<Value> {
+     Ok(if ctx.is_empty() {
+         Value::Null
+     } else {
+-        ctx.get_raw(ctx.len() - 1).into()
++        Value::try_from(ctx.get_raw(ctx.len() - 1))?
+     })
+ }
+ 
+diff --git a/components/webext-storage/src/db.rs b/components/webext-storage/src/db.rs
+index 53cf6c4..6837707 100644
+--- a/components/webext-storage/src/db.rs
++++ b/components/webext-storage/src/db.rs
+@@ -146,7 +146,7 @@ pub(crate) mod sql_fns {
+     use sync_guid::Guid as SyncGuid;
+ 
+     #[inline(never)]
+-    pub fn generate_guid(_ctx: &Context<'_>) -> Result<SyncGuid> {
++    pub fn generate_guid(_ctx: &mut Context<'_>) -> Result<SyncGuid> {
+         Ok(SyncGuid::random())
+     }
+ }

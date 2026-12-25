@@ -1,0 +1,35 @@
+The project takes rusqlite 0.40.1 from its repository; the harness replaces the one from crates.io.
+diff --git a/Cargo.lock b/Cargo.lock
+index f41ae03..f0472e9 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -827,7 +827,8 @@ dependencies = [
+ [[package]]
+ name = "libsqlite3-sys"
+ version = "0.38.1"
+-source = "git+https://github.com/rusqlite/rusqlite.git?rev=a1a23ea2a6a8a27bc07c8b10cbd363760287e1cc#a1a23ea2a6a8a27bc07c8b10cbd363760287e1cc"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f6c19a05435c21ac299d71b6a9c13db3e3f47c520517d58990a462a1397a61db"
+ dependencies = [
+  "cc",
+  "pkg-config",
+@@ -1174,7 +1175,8 @@ dependencies = [
+ [[package]]
+ name = "rusqlite"
+ version = "0.40.1"
+-source = "git+https://github.com/rusqlite/rusqlite.git?rev=a1a23ea2a6a8a27bc07c8b10cbd363760287e1cc#a1a23ea2a6a8a27bc07c8b10cbd363760287e1cc"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "11438310b19e3109b6446c33d1ed5e889428cf2e278407bc7896bc4aaea43323"
+ dependencies = [
+  "bitflags 2.11.0",
+  "fallible-iterator",
+diff --git a/Cargo.toml b/Cargo.toml
+index f737954..bba7a22 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -17,4 +17,4 @@ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+ anyhow = "1"
+ blake3 = "1"
+-rusqlite = { git = "https://github.com/rusqlite/rusqlite.git", rev = "a1a23ea2a6a8a27bc07c8b10cbd363760287e1cc", features = ["bundled"] }
++rusqlite = { version = "0.40.1", features = ["bundled"] }

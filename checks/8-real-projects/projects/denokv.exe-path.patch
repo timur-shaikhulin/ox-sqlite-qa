@@ -1,0 +1,27 @@
+The tests look for the server in ../target, but the harness builds in another
+folder. Cargo tells an integration test where the package's program is.
+diff --git a/denokv/tests/integration.rs b/denokv/tests/integration.rs
+index 4ab2923..a4e6905 100644
+--- a/denokv/tests/integration.rs
++++ b/denokv/tests/integration.rs
+@@ -81,19 +81,7 @@ impl RemoteResponse for ReqwestResponse {
+ }
+ 
+ fn denokv_exe() -> PathBuf {
+-  let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+-  path.push("../target");
+-  if cfg!(debug_assertions) {
+-    path.push("debug");
+-  } else {
+-    path.push("release");
+-  }
+-  if cfg!(target_os = "windows") {
+-    path.push("denokv.exe");
+-  } else {
+-    path.push("denokv");
+-  }
+-  path
++  PathBuf::from(env!("CARGO_BIN_EXE_denokv"))
+ }
+ 
+ async fn start_server() -> (tokio::process::Child, SocketAddr) {
