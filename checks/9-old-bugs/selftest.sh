@@ -31,6 +31,16 @@ expect "repaired, differs" a fixed "" "IS BACK" 1 1 "$diff" "$same"
 expect "another case differs" b fixed "" ok 0 1 "$diff"
 expect "slow twice" a fixed-slow "" "IS BACK" 1 2 "$diff" "$diff"
 expect "slow once" a fixed-slow "" ok 0 2 "$diff" "$same"
+# a limit of its own, 5 times: the time comes from the line or from the program's output
+sp() { printf 'DIFF\\tcase_a\\tr %s; n=1; 1 ms, 1 ms\\tr 1; n=1; 4 ms, 3 ms; ratio %sx, 3.10x\\n' "$1" "$2"; }
+expect "slow, below its limit" a fixed-slow 5 "SLOW: 3.80 times" 0 1 "$(sp 1 3.80)"
+expect "slow, above its limit" a fixed-slow 5 "IS BACK" 1 2 "$(sp 1 5.10)"
+expect "slow, another result too" a fixed-slow 5 "IS BACK" 1 2 "$(sp 2 3.80)"
+script time "prog 'time_a'"; script time_b "prog 'time_b'"
+t="the original's time\\tmore than 3 times the original's time\\n"
+expect "slow by the output, below" time fixed-slow 5 "SLOW: 4.00 times" 0 1 "DIFF\\ttime_a\\t$t"
+expect "slow by the output, above" time fixed-slow 3.9 "IS BACK" 1 2 "DIFF\\ttime_a\\t$t"
+expect "slow, no time known" time_b fixed-slow 5 "IS BACK" 1 2 "DIFF\\ttime_b\\t$t"
 expect "open, differs" a open "" known 0 1 "$diff"
 expect "open, same" a open "" "MAY BE FIXED" 0 1 "$same"
 expect "accepted as it is" a accepted 'case_a\t1\t2' accepted 0 1 "$diff"
@@ -67,7 +77,7 @@ echo 't=$1; shift; for c in "$@"; do if [ $c = two ]; then v=DIFF; else v=SAME; 
 run 's1\tchecks/z/repro/a.sh\t7\tfixed\ns1\tchecks/z/repro/b.sh\t8\tfixed\n' s1 ""; check "told its cases" 1 "| IS BACK | #7 |" "| ok | #8 |"
 [ "$(cat "$TABLES/told")" = "told: one three two" ] || { echo "BAD  told: $(cat "$TABLES/told")"; bad=1; }
 # the shard "new": what is not on the list runs without deciding anything; a wrong list fails
-rm -r "$T/checks/y" "$T/checks/z" "$T"/checks/x/repro/{b,gone,text}.sh; script new "prog 'case_b'"; echo 'exit 0' >"$T/checks/9-old-bugs/selftest.sh"
+rm -r "$T/checks/y" "$T/checks/z" "$T"/checks/x/repro/{b,gone,text,time,time_b}.sh; script new "prog 'case_b'"; echo 'exit 0' >"$T/checks/9-old-bugs/selftest.sh"
 shards() { printf "$1" >"$T/checks/9-old-bugs/SHARDS"; }
 shards 's1\nnew\n'; run 's1\tchecks/x/repro/a.sh\t7\tfixed\n' new 'DIFF\tcase_b\t1\t2\n'; check "not on the list" 0 "not on the list: differs"
 run 's1\tchecks/x/repro/lost.sh\t7\tfixed\n' new "$same"; check "a listed script is missing" 1 "does not exist"

@@ -46,11 +46,29 @@ alone() { # SCRIPT -> writes a table of one line
   printf '%s\t%s\n' "$([ $rc = 1 ] && echo DIFF || echo SAME)" "$(basename "$1")" >"$d/table.tsv"
 }
 
+# How many times slower ox-sqlite was, in the slowest of the cases that differ; nothing when one of
+# them has another difference than its time, or no measured time.
+slowdown() { # LOG
+  local c o x r max=0
+  while IFS=$'\t' read -r _ c o x; do
+    if [[ $x =~ \;\ ratio\ ([0-9.]+)x,\ ([0-9.]+)x$ ]]; then # (checks/6-variant-hunt-2/speed)
+      [ "${o%%; n=*}" = "${x%%; n=*}" ] || return
+      r=$(printf '%s\n' "${BASH_REMATCH[@]:1}" | sort -g | tail -n 1)
+    else # (checks/6-variant-hunt-5/api)
+      [ "$o" = "the original's time" ] || return
+      r=$(sed -nE "s/^$c: original ([0-9]+) us, ox-sqlite ([0-9]+) us$/\1 \2/p" "$1" | awk '$1 > 0 {printf "%.2f", $2 / $1; exit}')
+    fi
+    [ -n "$r" ] || return
+    max=$(printf '%s\n' "$max" "$r" | sort -g | tail -n 1)
+  done < <(grep '^DIFF' "$work/lines")
+  echo "$max"
+}
+
 # The result for one script: what the table says about its cases, against its state on the list.
 judge() { # TABLE STATE ACCEPTED -> prints the result; the lines of the cases are in $work/lines
   : >"$work/lines"
   [ -f "$1" ] || { echo BROKEN; return; }
-  local re text
+  local re text times
   if [ "${#ask[@]}" = 0 ]; then cat "$1" >"$work/lines"
   else
     if [ "$part" = - ]; then re=$(IFS='|'; echo "${ask[*]}") text=""; else re=${ask[1]} text=${ask[2]:-}; fi
@@ -65,7 +83,11 @@ judge() { # TABLE STATE ACCEPTED -> prints the result; the lines of the cases ar
   grep -qvE '^(SAME|DIFF)'$'\t' "$work/lines" && other=" (and unsteady)"
   if grep -q '^DIFF' "$work/lines"; then
     case "$2" in
-      fixed*) echo "IS BACK$other" ;;
+      fixed-slow) # (a limit of its own: see list.tsv)
+        times=$(slowdown "$(dirname "$1")/log")
+        if [ -n "$3" ] && [ -n "$times" ] && [ -z "$other" ] && awk -v t="$times" -v l="$3" 'BEGIN {exit !(t < l)}'
+        then echo "SLOW: $times times"; else echo "IS BACK$other"; fi ;;
+      fixed) echo "IS BACK$other" ;;
       open) echo "known$other" ;;
       new) echo "not on the list: differs$other" ;;
       accepted) if grep '^DIFF' "$work/lines" | cut -f2- | grep -qvP "^($3)"; then echo "IS BACK$other"; else echo "accepted$other"; fi ;;

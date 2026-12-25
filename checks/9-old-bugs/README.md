@@ -8,6 +8,7 @@ It runs every night, on a manual run (so also for the commit of a release) and o
 |---|---|---|
 | ok | repaired, and still so | no |
 | **IS BACK** | a repaired bug differs again, or an accepted one differs in a new way | **yes** |
+| SLOW | over the usual limit of 3 times, but below the limit that the list gives this bug | no |
 | known | an open issue, still there | no |
 | MAY BE FIXED | open or accepted on the list, and no difference any more | no |
 | accepted | closed, though a difference is left | no |
@@ -18,6 +19,7 @@ It runs every night, on a manual run (so also for the commit of a release) and o
 
 - A bug is repaired (`MAY BE FIXED`): check it, close the issue, and set `open` to `fixed` (`fixed-slow` if it is about time: it fails only when it is too slow twice).
 - A bug is filed: add its script with `open`, in the shard that has other scripts of the same program, if there are any. Until then the shard `new` runs it and shows the result, which decides nothing.
+- Two repaired time bugs have a limit of their own, 5 times, because what is left of them lies around the usual 3 and the runner decided the result: #61 (32 times when filed; 3.1 to 3.8 since the repair, which the lead developer called another matter when closing it) and #203 (28 when filed; 2.1 and 2.2 in two measurements since, over 3 on one runner). Between 3 and 5 they are shown as `SLOW`. Their own checks still use 3.
 - `accepted` needs a pattern of what may differ. All else counts as `IS BACK`.
 
 Reproductions for Windows are in `checks/9-windows`.

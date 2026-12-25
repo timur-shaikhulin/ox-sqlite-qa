@@ -1,5 +1,6 @@
 # SHARD	SCRIPT	ISSUES (of ox-sqlite)	STATE	ACCEPTED
 # STATE: fixed: must be the same. fixed-slow: a time; fails when it is too slow twice.
+#   With a number in ACCEPTED: over 3 times but below that number is shown as SLOW and does not fail.
 #   open: known, may differ. accepted: closed though it differs (by the owner's decision, or the
 #   rest was judged harmless); ACCEPTED is a Perl regular expression for the start of each case's line.
 s01	checks/6-file-locking/repro/fat-volume.sh	229	fixed
@@ -79,7 +80,7 @@ s05	checks/6-variant-hunt-5/repro/wait-after-first-row-starts-again.sh	164	fixed
 s05	checks/6-variant-hunt-5/repro/wait-gives-up-its-lock.sh	166	open
 s06	checks/6-hooks-and-sessions/repro/blob-calls-slow.sh	239	open
 s06	checks/6-hooks-and-sessions/repro/preupdate-hook-slow.sh	235	open
-s06	checks/6-variant-hunt-2/repro/interrupt-handle-slows-every-statement.sh	61	fixed-slow
+s06	checks/6-variant-hunt-2/repro/interrupt-handle-slows-every-statement.sh	61	fixed-slow	5
 s06	checks/6-variant-hunt-2/repro/prepare-cached-slow-with-many-columns.sh	62	fixed-slow
 s06	checks/6-variant-hunt-3/repro/localtime-ignores-leap-seconds-of-zone-file.sh	87	fixed
 s06	checks/6-variant-hunt-3/repro/localtime-tz-string-with-a-flaw-is-utc.sh	95	fixed
@@ -119,7 +120,7 @@ s09	checks/6-variant-hunt-2/repro/read-only-uri-drops-file-lock.sh	59	fixed
 s09	checks/6-variant-hunt-2/repro/waiting-write-is-run-again.sh	56	fixed
 s09	checks/6-variant-hunt-5/repro/api-cached-statement-swapped-panics.sh	200	fixed
 s09	checks/6-variant-hunt-5/repro/api-cargo-features-refused.sh	199	open
-s09	checks/6-variant-hunt-5/repro/api-changeset-items-slow.sh	203	fixed-slow
+s09	checks/6-variant-hunt-5/repro/api-changeset-items-slow.sh	203	fixed-slow	5
 s09	checks/6-variant-hunt-5/repro/api-deserialize-size.sh	194	fixed
 s09	checks/6-variant-hunt-5/repro/api-drop-behavior-panic.sh	196	fixed
 s09	checks/6-variant-hunt-5/repro/api-extra-check-pragma-case.sh	201	fixed
