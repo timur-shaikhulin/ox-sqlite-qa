@@ -1,0 +1,5 @@
+temp_store: ok
+drop: ok
+CREATE INDEX on 90 MB, first: error 7 (out of memory)
+drop: ok
+CREATE INDEX on 90 MB, again: ok

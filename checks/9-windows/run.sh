@@ -14,11 +14,12 @@ dir='C:\qawin' # (short: the paths of #182 are made in it)
 #   c       rusqlite 0.43.0, SQLite's C with its VFS win32
 #   ox      ox-rusqlite as it is by default
 #   unix    ox-rusqlite, the file opened with ?vfs=unix: its documented way to share a file
-#   shared  the same with the feature byte_range_locks
+#   locks   ox-rusqlite with the feature byte_range_locks
+#   shared  both
 case $SHARD in
   files) cases="basics wal vacuum backup threads
     cross_delete cross_delete.ox-c cross_delete.c-ox cross_wal cross_wal.ox-c cross_wal.c-ox
-    path_ascii path_japanese
+    path_ascii path_letters path_japanese_480 path_japanese_537
     name_backslash name_forward name_relative name_lower_drive
     others_delete others_truncate others_persist others_wal journal_deleted" ;;
   memory) cases="memory_value memory_value_file memory_rows memory_cache memory_index memory_vacuum
@@ -30,6 +31,7 @@ case $SHARD in
   processes) cases="turns turns.ox-c turns.c-ox wait_for_close wait_for_close.ox-c wait_for_close.c-ox
     read_and_write read_and_write.ox-c read_and_write.c-ox busy busy.ox-c busy.c-ox copy
     busy.unix-unix busy.shared-shared busy.shared-c busy.c-shared copy.unix-unix copy.shared-shared
+    busy.locks-locks busy.locks-c copy.locks-locks
     read_and_write.unix-unix read_and_write.shared-shared read_and_write.shared-c read_and_write.c-shared" ;;
   zone) cases="zone_europe zone_eastern zone_eastern_off zone_lord_howe zone_india
     zone_own_europe zone_own_eastern zone_own_lord_howe zone_own_nepal" ;;
@@ -74,9 +76,12 @@ build ox target-ox <<EOF || stop "ox-rusqlite does not build"
 rusqlite = { package = "ox-rusqlite", path = "$ox", features = ["backup"] }
 EOF
 if [[ $cases == *shared* ]]; then
-  engines="c ox unix shared"
+  engines="c ox unix locks shared"
   build unix target-ox --features unix <<EOF || stop "ox-rusqlite does not build"
 rusqlite = { package = "ox-rusqlite", path = "$ox", features = ["backup"] }
+EOF
+  build locks target-shared <<EOF || stop "ox-rusqlite with byte_range_locks does not build"
+rusqlite = { package = "ox-rusqlite", path = "$ox", features = ["backup", "byte_range_locks"] }
 EOF
   build shared target-shared --features unix <<EOF || stop "ox-rusqlite with byte_range_locks does not build"
 rusqlite = { package = "ox-rusqlite", path = "$ox", features = ["backup", "byte_range_locks"] }
@@ -126,17 +131,21 @@ run() { # OUT CASE WRITER READER: what the case prints, and how it ended if not 
   return $rc
 }
 
+# Words of the probe and of `run` that are never right
+never='WRONG|ended with|malformed'
+
 # Runs a case with both engines and sets `result`, and `bad` if it has to fail
 compare() { # CASE
-  local case=$1 base=${1%%.*} pair=ox-ox new
+  local case=$1 base=${1%%.*} pair=ox-ox
   [[ $1 == *.* ]] && pair=${1#*.}
   bad=
   if [[ $base == zone_* ]]; then
     set_zone "$base" || { bad=1 result="HARNESS: the zone cannot be set"; return; }
   fi
   # (the original is the same for every pair of a case)
-  [ -s "c.$base" ] || run "c.$base" "$base" c c || { bad=1 result="HARNESS: SQLite's C did not get through"; rm "c.$base"; return; }
-  if grep -qE 'WRONG|ended with|(disk I/O|local time|out of memory|unable to open|malformed|readonly)' "c.$base" || { [[ $base == zone_* ]] && grep -q 'UTC: 2026-01-15 00:00' "c.$base"; }; then
+  [ -s "c.$base" ] || run "c.$base" "$base" c c
+  if [ ! -s "c.$base" ] || grep -qE "$never|(disk I/O|local time|out of memory|unable to open|readonly)" "c.$base" ||
+    { [[ $base == zone_* ]] && grep -q 'UTC: 2026-01-15 00:00' "c.$base"; }; then
     bad=1 result="HARNESS: the control, SQLite's C, is wrong"; return
   fi
   run "ox.$case" "$base" "${pair%-*}" "${pair#*-}"
@@ -145,17 +154,16 @@ compare() { # CASE
   if cmp -s "c.$base" "ox.$case"; then
     case $state in
       open) result="SAME, MAY BE FIXED: #$issue $case" ;;
-      accepted) result="SAME, no longer differs" ;;
+      accepted|undecided) result="SAME, no longer differs" ;;
       *) result=SAME ;;
     esac
     return
   fi
-  # A known difference: every line that only ox-sqlite printed is the one expected.tsv describes
-  new=$(diff "c.$base" "ox.$case" | sed -n 's/^> //p')
   case $state in
-    open|accepted)
-      if [ -n "$new" ] && ! grep -qvE -- "$known" <<<"$new"; then result="DIFF, known ($state)"
-        [ "$state" = open ] || result="DIFF, accepted: $reason"
+    open|accepted|undecided)
+      # known is only what ox-sqlite is known to print, to the letter
+      if cmp -s "$here/known/$case" "ox.$case"; then result="DIFF, known ($state)"
+        [ "$state" = open ] || result="DIFF, $state: $reason"
       else bad=1 result="DIFF, but not the known one"; fi ;;
     fixed) bad=1 result="DIFF, IS BACK: #$issue $case" ;;
     *) bad=1 result="DIFF, NEW" ;;
@@ -174,14 +182,14 @@ table="$RESULTS_DIR/summary.md"
   echo "|---|---|---|---|---|---|"
 } >"$table"
 for case in $cases; do
-  IFS=$'\t' read -r issue state reason known < <(awk -F'\t' -v OFS='\t' -v c="$case" '$1 == c {print $2, $3, $4, $5}' "$here/expected.tsv")
+  IFS=$'\t' read -r issue state reason < <(awk -F'\t' -v OFS='\t' -v c="$case" '$1 == c {print $2, $3, $4}' "$here/expected.tsv")
   start=$SECONDS
   compare "$case"
-  if [ -n "$bad" ]; then
+  # Only a fixed bug that seems to be back gets a second try. Never a crash case, which has many rounds
+  # of its own, or one with damage: a single bad time is a bug there.
+  if [[ $result == *"IS BACK"* ]] && [ "$SHARD" != crash ] && ! grep -qE "$never" "ox.$case"; then
     first=$result
-    echo "$case: $first; once more"
-    tail -n 20 "ox.$case" "ox.$case.err" "c.${case%%.*}.err" 2>/dev/null
-    rm -f "c.${case%%.*}"
+    echo "$case: $first; once more"; cat "ox.$case"
     compare "$case"
     [ -n "$bad" ] || result="$result (at the second try; first: $first)"
   fi
@@ -194,7 +202,9 @@ for case in $cases; do
     echo "--- SQLite's C"; cat "$c"
     echo "--- ox-sqlite"; cat "$o"
   fi
-  if [ -s "$o.err" ]; then echo "--- details, not compared"; tail -n 15 "$o.err" | tr -d '\r'; fi
+  for f in "$c" "$o"; do
+    if [ -s "$f.err" ]; then echo "--- details of $f, not compared"; tail -n 25 "$f.err" | tr -d '\r'; fi
+  done
   if cmp -s "$c" "$o"; then only_c= only_ox=; else only_c=$(short "$c" "$o") only_ox=$(short "$o" "$c"); fi
   echo "| $case | ${issue:--} | ${state:--} | $result | $only_c | $only_ox |" >>"$table"
 done

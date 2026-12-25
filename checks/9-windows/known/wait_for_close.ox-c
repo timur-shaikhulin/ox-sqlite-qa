@@ -1,0 +1,4 @@
+a: ok, ok
+b waits at most 8 s: open: error 266 (disk I/O error)
+a commits: ok, ok
+b writes: open: error 266 (disk I/O error), sees open: error 266 (disk I/O error)

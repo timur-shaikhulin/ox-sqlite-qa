@@ -13,8 +13,10 @@ pub fn run(case: &str, dir: &Path, writer: &str, reader: &str) -> bool {
         "threads" => threads(dir),
         "cross_delete" => cross(dir, "DELETE", writer, reader),
         "cross_wal" => cross(dir, "WAL", writer, reader),
-        "path_ascii" => path(dir, 'n', 250),
-        "path_japanese" => path(dir, '日', 189),
+        "path_ascii" => long_path(dir, 'n', 250),
+        "path_letters" => path(&dir.join("日本"), "é.db"),
+        "path_japanese_480" => long_path(dir, '日', 170),
+        "path_japanese_537" => long_path(dir, '日', 189),
         "name_backslash" => name(dir, "C:\\"),
         "name_forward" => name(dir, "C:/"),
         "name_relative" => name(dir, ""),
@@ -173,7 +175,7 @@ fn cross(dir: &Path, mode: &str, writer: &str, reader: &str) {
 }
 
 /// #182: a path of so many characters
-fn path(dir: &Path, letter: char, length: usize) {
+fn long_path(dir: &Path, letter: char, length: usize) {
     // DIR \ folder \ ... \ a.db, no name longer than 90 characters
     let mut folder = dir.to_str().unwrap().to_owned();
     let mut left = length - folder.len() - "\\a.db".len();
@@ -182,8 +184,12 @@ fn path(dir: &Path, letter: char, length: usize) {
         folder = format!("{folder}\\{}", letter.to_string().repeat(n));
         left -= n + 1;
     }
-    fs::create_dir_all(&folder).unwrap();
-    let file = format!("{folder}\\a.db");
+    path(Path::new(&folder), "a.db");
+}
+
+fn path(folder: &Path, name: &str) {
+    fs::create_dir_all(folder).unwrap();
+    let file = folder.join(name).into_os_string().into_string().unwrap();
     println!("{} characters, {} bytes", file.chars().count(), file.len());
     let c = match Connection::open(&file) {
         Ok(c) => c,
@@ -191,7 +197,7 @@ fn path(dir: &Path, letter: char, length: usize) {
     };
     println!("open: ok");
     println!("write: {}", did(c.execute_batch("CREATE TABLE t(a); INSERT INTO t VALUES (1)")).replace(&file, "PATH"));
-    println!("WAL: {}, {}, files: {}", sql(&c, "PRAGMA journal_mode=WAL"), sql(&c, "INSERT INTO t VALUES (2)"), list(Path::new(&folder)));
+    println!("WAL: {}, {}, files: {}", sql(&c, "PRAGMA journal_mode=WAL"), sql(&c, "INSERT INTO t VALUES (2)"), list(folder));
     drop(c);
     println!("open again: {}", Connection::open(&file).map_or_else(why, |c| sql(&c, "SELECT count(*) FROM t")).replace(&file, "PATH"));
 }

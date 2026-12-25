@@ -1,50 +1,52 @@
-memory_value	177	fixed	in 0.2.25	-
-memory_value_file	177	fixed	in 0.2.25	-
-memory_rows	177	fixed	in 0.2.25	-
-memory_cache	177	fixed	in 0.2.25	-
-memory_index	177	fixed	in 0.2.25	-
-memory_vacuum	177	fixed	works on this runner; the issue is still open since it failed under Wine	-
-memory_value_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$|^rows: 1\|40000000$
-memory_value_file_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$|^rows: 1\|40000000$
-memory_rows_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$|^rows: 200000\|100000000$
-memory_cache_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$
-memory_index_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$
-memory_vacuum_beside_7	177	open	VACUUM with temp_store=memory runs out of memory	^VACUUM of 90 MB, (first|again): error 7 \(out of memory\)$
-attached_during.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses	^WRONG in some files: error 3338 \(disk I/O error\); after the writer has opened them: right$
-attached_during.c-ox	180	fixed	never differed on a real Windows	-
-attached_during.ox-ox	180	fixed	never differed on a real Windows	-
-attached_after.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses	^WRONG in some files: error 3338 \(disk I/O error\); after the writer has opened them: right$
-attached_after.c-ox	180	fixed	never differed on a real Windows	-
-attached_after.ox-ox	180	fixed	never differed on a real Windows	-
-path_japanese	182	open	the engine's limit of 512 bytes for a path	^open: error 14 \(unable to open database file: PATH\)$
-name_backslash	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
-name_forward	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
-name_relative	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
-name_lower_drive	183	open	PRAGMA database_list gives the engine's own name	^database_list: [02]\|[a-z]+\|/[A-Za-z]:/.*error 123$
-others_delete	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
-others_truncate	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
-others_persist	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
-others_wal	184	open	files are opened with FILE_SHARE_DELETE	^(rename|delete|replace) .* while it is open: ok$|^  a commit after it: error (1032|1802) 
-journal_deleted	184	accepted	the engine deletes its journal itself while others may have it open, so it has to stay deletable	^delete its journal: ok$|^COMMIT: error 5898 \(disk I/O error\)$
-zone_europe	185	fixed	zones with a name were right already in 0.2.27	-
-zone_eastern	185	fixed	zones with a name were right already in 0.2.27	-
-zone_eastern_off	185	fixed	zones with a name were right already in 0.2.27	-
-zone_lord_howe	185	fixed	zones with a name were right already in 0.2.27	-
-zone_india	185	fixed	zones with a name were right already in 0.2.27	-
-zone_own_europe	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
-zone_own_eastern	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
-zone_own_lord_howe	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
-zone_own_nepal	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
-wait_for_close.ox-c	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	open: error 266 \(disk I/O error\)
-read_and_write	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)
-read_and_write.ox-c	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	open: error 266 \(disk I/O error\)
-read_and_write.c-ox	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)
-busy	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)
-busy.ox-c	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	open: error 266 \(disk I/O error\)|^it waited: no$
-busy.c-ox	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)|^it waited: no$|^b writes: ok$|^a commits and stays: error 1 \(cannot commit - no transaction is active\)$
-copy	-	accepted	documented (docs/ox-rusqlite.md): a file in use cannot be copied	^copy: error 33$
-busy.unix-unix	-	accepted	vfs=unix locks the whole file, so nobody reads beside a writer	^b reads beside it: error 5 \(database is locked\)$
-read_and_write.unix-unix	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error 5 \(database is locked\)
-read_and_write.shared-shared	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error (5|261) \(database is locked\)
-read_and_write.shared-c	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error (5|261) \(database is locked\)
-read_and_write.c-shared	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error (5|261) \(database is locked\)
+memory_value	177	fixed	in 0.2.25
+memory_value_file	177	fixed	in 0.2.25
+memory_rows	177	fixed	in 0.2.25
+memory_cache	177	fixed	in 0.2.25
+memory_index	177	fixed	in 0.2.25
+memory_vacuum	177	open	VACUUM with temp_store=memory runs out of memory at every try (as seen under Wine)
+memory_value_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
+memory_value_file_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
+memory_rows_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
+memory_cache_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
+memory_index_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
+memory_vacuum_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
+attached_during.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses
+attached_during.c-ox	180	fixed	never differed on a real Windows
+attached_during.ox-ox	180	fixed	never differed on a real Windows
+attached_after.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses
+attached_after.c-ox	180	fixed	never differed on a real Windows
+attached_after.ox-ox	180	fixed	never differed on a real Windows
+path_japanese_537	182	open	the engine's limit of 512 bytes for a path
+name_backslash	183	open	PRAGMA database_list gives the engine's own name
+name_forward	183	open	PRAGMA database_list gives the engine's own name
+name_relative	183	open	PRAGMA database_list gives the engine's own name
+name_lower_drive	183	open	PRAGMA database_list gives the engine's own name
+others_delete	184	open	files are opened with FILE_SHARE_DELETE
+others_truncate	184	open	files are opened with FILE_SHARE_DELETE
+others_persist	184	open	files are opened with FILE_SHARE_DELETE
+others_wal	184	open	files are opened with FILE_SHARE_DELETE
+journal_deleted	184	accepted	the engine deletes its journal itself while others may have it open, so it has to stay deletable
+zone_europe	185	fixed	zones with a name were right already in 0.2.27
+zone_eastern	185	fixed	zones with a name were right already in 0.2.27
+zone_eastern_off	185	fixed	zones with a name were right already in 0.2.27
+zone_lord_howe	185	fixed	zones with a name were right already in 0.2.27
+zone_india	185	fixed	zones with a name were right already in 0.2.27
+zone_own_europe	185	open	a zone without a name
+zone_own_eastern	185	open	a zone without a name
+zone_own_lord_howe	185	open	a zone without a name
+zone_own_nepal	185	open	a zone without a name
+wait_for_close.ox-c	-	accepted	docs/ox-rusqlite.md: "other SQLite programs say "disk I/O error", and a copy fails"
+read_and_write	-	accepted	docs/ox-rusqlite.md: "A connection that can write takes the file for itself, also to read"
+read_and_write.ox-c	-	accepted	docs/ox-rusqlite.md: "other SQLite programs say "disk I/O error", and a copy fails"
+read_and_write.c-ox	-	accepted	docs/ox-rusqlite.md: "A connection that can write takes the file for itself, also to read"
+busy	-	accepted	docs/ox-rusqlite.md: "A connection that can write takes the file for itself, also to read"
+busy.ox-c	-	accepted	docs/ox-rusqlite.md: "other SQLite programs say "disk I/O error", and a copy fails"
+busy.c-ox	-	accepted	docs/ox-rusqlite.md: "While a connection has a file in use, another process (the sqlite3 tool included) is refused it"
+copy	-	accepted	docs/ox-rusqlite.md: "other SQLite programs say "disk I/O error", and a copy fails"
+busy.unix-unix	-	undecided	not documented, the owner has to decide: nobody reads beside a process that has begun to write, though docs/ox-rusqlite.md says vfs=unix shares "by SQLite's own locks"
+busy.locks-locks	-	undecided	not documented, the owner has to decide: the feature byte_range_locks alone does not let a second process in while the first only has the file open, though docs/ox-rusqlite.md says it "turns SQLite's own locks on"
+busy.locks-c	-	undecided	not documented, the owner has to decide: the feature byte_range_locks alone does not let a second process in while the first only has the file open, though docs/ox-rusqlite.md says it "turns SQLite's own locks on"
+read_and_write.unix-unix	-	accepted	README: "One process uses a database file at a time"; vfs=unix is only for "a file that is not in WAL mode"
+read_and_write.shared-shared	-	undecided	not documented, the owner has to decide: with SQLite's own locks (byte_range_locks) a reader would not have to wait for a writer in WAL mode
+read_and_write.shared-c	-	undecided	not documented, the owner has to decide: with SQLite's own locks (byte_range_locks) a reader would not have to wait for a writer in WAL mode
+read_and_write.c-shared	-	undecided	not documented, the owner has to decide: with SQLite's own locks (byte_range_locks) a reader would not have to wait for a writer in WAL mode

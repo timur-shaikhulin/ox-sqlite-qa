@@ -2,6 +2,8 @@
 use crate::{empty, list, processes::Other};
 use std::{
     collections::BTreeMap,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
     path::Path,
     thread::sleep,
     time::{Duration, Instant},
@@ -70,12 +72,28 @@ fn state(exe: &str, dir: &Path) -> String {
     FILES.map(read).join(", ")
 }
 
-/// #180: five attached files change in one transaction. The process is killed while the super-journal
-/// exists (then all files must be old: v = 0) or when it has just been deleted (all new: v = 1).
+/// How many journals name the super-journal: they do so at their end
+fn named(dir: &Path) -> u64 {
+    let mut n = 0;
+    for name in FILES {
+        let Ok(mut file) = File::open(dir.join(format!("{name}.db-journal"))) else { continue };
+        let size = file.metadata().unwrap().len();
+        file.seek(SeekFrom::Start(size.saturating_sub(1000))).unwrap();
+        let mut end = Vec::new();
+        let _ = file.read_to_end(&mut end); // (it may be locked while it is written)
+        n += u64::from(end.windows(3).any(|w| w == b"-mj"));
+    }
+    n
+}
+
+/// #180: five attached files change in one transaction. One journal after the other gets the
+/// super-journal's name. The process is killed while the super-journal exists, at 1 to 5 names (then
+/// all files must be old: v = 0), or when it has just been deleted (all new: v = 1).
 fn attached(dir: &Path, during: bool, writer: &str, reader: &str) {
-    const ROUNDS: u64 = 12;
+    const ROUNDS: u64 = 15;
     let right = if during { "0, 0, 0, 0, 0" } else { "1, 1, 1, 1, 1" };
     let (mut round, mut tries, mut bad) = (0, 0, BTreeMap::<String, u32>::new());
+    let mut names = BTreeMap::<u64, u32>::new();
     while round < ROUNDS {
         tries += 1;
         assert!(tries < 60, "the kill does not come at the right time");
@@ -95,32 +113,39 @@ fn attached(dir: &Path, during: bool, writer: &str, reader: &str) {
         w.tell("COMMIT");
         let start = Instant::now();
         while !has(dir, "-mj") && start.elapsed().as_secs() < 10 {}
+        // three rounds for each number of names; now and then a moment later
+        let least = if during { round % 5 + 1 } else { 0 };
+        while has(dir, "-mj") && (!during || named(dir) < least) {}
         if during {
-            sleep(Duration::from_millis(round * 3 % 40));
-        } else {
-            while has(dir, "-mj") {}
+            sleep(Duration::from_millis(tries % 3 * 5));
         }
         w.kill();
         sleep(Duration::from_millis(50));
         // (only a kill that came at the right time counts)
-        let left = list(dir);
-        if left.contains("-mj") != during || !left.contains("-journal") {
-            eprintln!("missed: {left}");
+        let (left, n) = (list(dir), named(dir));
+        if left.contains("-mj") != during || !left.contains("-journal") || n < least {
+            eprintln!("missed, wanted {least} names: {left}");
             continue;
         }
         round += 1;
+        *names.entry(n).or_default() += 1;
         let first = state(reader, dir);
         if first != right {
             let then = state(writer, dir);
             let again = state(reader, dir);
-            eprintln!("left: {left}; read first: {first}; by the writer: {then}; again: {again}");
+            eprintln!("left: {left}, {n} with the name; read first: {first}; by the writer: {then}; again: {again}");
             // which files are not right varies, so only what is wrong with them is said
             let mut what: Vec<&str> = first.split(", ").filter(|v| !right.contains(v)).collect();
             what.sort();
             what.dedup();
+            // (a file that cannot be read yet is one thing, a wrong state another)
+            let word = if what.iter().all(|v| v.starts_with("error ")) { "refused" } else { "WRONG" };
             let healed = if then == right && again == right { "right" } else { "WRONG" };
-            *bad.entry(format!("WRONG in some files: {}; after the writer has opened them: {healed}", what.join(" and "))).or_default() += 1;
+            *bad.entry(format!("{word} in some files: {}; after the writer has opened them: {healed}", what.join(" and "))).or_default() += 1;
         }
+    }
+    for (n, times) in names {
+        eprintln!("{times} of {ROUNDS} kills: {n} of 5 journals name the super-journal");
     }
     if bad.is_empty() {
         println!("all {ROUNDS} times the first reader sees one state in all files: {right}");
