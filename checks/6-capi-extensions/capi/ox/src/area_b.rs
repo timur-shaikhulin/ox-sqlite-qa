@@ -1,8 +1,7 @@
 use crate::util::*;
 use ox_sqlite::*;
-use std::ffi::CString;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 pub const CASES: &[&str] = &[
     "utf16_open16_memory_and_encoding",

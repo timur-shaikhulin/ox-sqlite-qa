@@ -1,6 +1,6 @@
 use crate::util::*;
 use ox_sqlite::*;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::path::Path;
 use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -766,7 +766,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
         "fts5_tok_find_v1_v2_cross" => {
             assert_eq!(l.fts5_api_xCreateTokenizer(api, api, c"cv1", make_tokenizer(0)), SQLITE_OK);
             assert_eq!(l.fts5_api_xCreateTokenizer_v2(api, api, c"cv2", make_tokenizer_v2(2)), SQLITE_OK);
-            let ft = l.alloc::<fts5_tokenizer>().unwrap();
+            let ft = l.alloc_record::<fts5_tokenizer>().unwrap();
             let r1 = l.fts5_api_xFindTokenizer(api, api, c"cv2", None, ft);
             l.free_record(ft);
             let (r2, f2) = l.fts5_api_xFindTokenizer_v2(api, api, c"cv1", None);
