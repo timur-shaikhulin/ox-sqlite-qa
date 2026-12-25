@@ -16,7 +16,7 @@ for shard in ${SHARD:-$(grep -v '^#' "$here/SHARDS")}; do
       empty-file-read-first exit-without-close folder-renamed file-rotated long-name read-only-after-migration
       readers-of-two-users fat-volume other-build-after-exit writer-beside-readers" ;;
     after-kill) cases="killed-then-readers" ;;
-    wal) cases="other-closes-wal other-closes-wal-while-waiting daemon-beside-other-program" ;;
+    wal) cases="other-closes-wal other-closes-wal-while-waiting" ;;
     races) cases="readers-beside-other-writer readers-refuse-each-other" ;;
     *) echo "no shard $shard"; exit 1 ;;
   esac

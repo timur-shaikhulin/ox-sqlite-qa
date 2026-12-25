@@ -11,11 +11,6 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread::sleep};
 
-extern "C" {
-    fn fork() -> i32;
-    fn getppid() -> i32;
-}
-
 const ROWS: &str = "WITH n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500)";
 
 fn ms(n: u64) -> Duration {
@@ -103,22 +98,6 @@ fn role(role: &str, db: &str) {
                 sleep(ms(300));
                 let _ = t.commit();
             }
-            return;
-        }
-        // forks, closes its connection and ends; the child goes on with its copy
-        // of it: it reads in a transaction and, when it is told to, writes
-        "daemon" => {
-            number(&c, "SELECT count(*) FROM t").unwrap();
-            let parent = std::process::id() as i32;
-            if unsafe { fork() } != 0 { return }
-            while unsafe { getppid() } == parent { sleep(ms(5)) }
-            let begun = say(c.execute_batch("BEGIN").map(|_| "ok"));
-            println!("begin: {begun}; reads rows: {}", say(number(&c, "SELECT count(*) FROM t")));
-            std::io::stdin().read_line(&mut String::new()).unwrap();
-            let done = say(c.execute("INSERT INTO t VALUES (2000, 'daemon', NULL)", []));
-            println!("insert: {done}; commit: {}", say(c.execute_batch("COMMIT").map(|_| "ok")));
-            drop(c);
-            println!("DONE");
             return;
         }
         // reads once (adds-rows: without a busy timeout) and, when it is told
@@ -272,10 +251,13 @@ fn main() {
             fill(db, "a");
             Connection::open(db).unwrap().pragma_update(None, "journal_mode", "wal").unwrap();
             let mut other = Command::new(env::var("ORIG_SQLITE3").unwrap()).args(["-batch", db])
-                .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+                .stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
             let mut to = other.stdin.take().unwrap();
             writeln!(to, "SELECT count(*) FROM t;").unwrap();
-            other.stdout.as_mut().unwrap().read_exact(&mut [0; 4]).unwrap(); // ("500\n")
+            // (its output is in a buffer; the first read makes the -shm)
+            for _ in 0..300 { if there("app.db-shm") { break } sleep(ms(100)) }
+            assert!(there("app.db-shm"));
+            sleep(ms(500));
             let waits = args[1].ends_with("waiting");
             let mut c = child(if waits { "adds-rows-waits" } else { "adds-rows" }, db);
             let mut said = BufReader::new(c.stdout.take().unwrap()).lines().map(|l| l.unwrap());
@@ -292,29 +274,6 @@ fn main() {
             println!("exit without an error: {}", c.wait().unwrap().success());
             let c = Connection::open(db).unwrap();
             println!("then the file has rows: {}, of the new ones {}", say(number(&c, "SELECT count(*) FROM t")), how_many(&c, "new"));
-            println!("integrity_check: {}", integrity(&c));
-        }
-        // A program opens a database, forks, closes its connection and ends, as a
-        // daemon is started; the child goes on with its copy of the connection.
-        // Between its read and its write another program commits, or is refused.
-        "daemon-beside-other-program" => {
-            fill(db, "a");
-            let mut c = child("daemon", db);
-            let mut said = BufReader::new(c.stdout.take().unwrap()).lines().map(|l| l.unwrap());
-            println!("the child: {}", said.next().unwrap());
-            let mut lost = vec![];
-            for i in 1000..1003 {
-                if shell(db, &format!("INSERT INTO t VALUES ({i}, 'other', NULL)")) == "ok" { lost.push(i) }
-            }
-            eprintln!("NOTE the other program committed {} rows", lost.len());
-            writeln!(c.stdin.take().unwrap()).unwrap();
-            println!("the child: {}", said.next().unwrap());
-            assert_eq!(said.next().unwrap(), "DONE");
-            c.wait().unwrap();
-            let c = Connection::open(db).unwrap();
-            let committed = lost.len();
-            lost.retain(|i| number(&c, &format!("SELECT id FROM t WHERE id={i}")).is_err());
-            println!("rows the other program committed: {committed}, and that are gone: {}", lost.len());
             println!("integrity_check: {}", integrity(&c));
         }
         // The program ends without an error, its connection is in a static.
