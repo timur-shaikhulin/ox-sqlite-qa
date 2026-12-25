@@ -4,7 +4,7 @@
   "reduce_one_s": 300,
   "round_s": 600,
   "gen_timeout_s": 1200,
-  "seed": 25000,
+  "seed": 29000,
   "sources": [
     {"name": "weak", "cases": 1000, "share": 0.25},
     {"name": "core", "cases": 1000, "share": 0.25},
