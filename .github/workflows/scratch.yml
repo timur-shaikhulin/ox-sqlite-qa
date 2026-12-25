@@ -1,11 +1,24 @@
 name: scratch
-on: { push: { branches: ["scratch/win-name"] } }
-permissions: { contents: read }
+on:
+  push:
+    branches: [scratch/win-zone]
+permissions: {}
 jobs:
   win:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-2022] } }
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - run: cargo run --release --manifest-path scratch/winname/Cargo.toml
+      - shell: cmd
+        run: |
+          for %%z in ("W. Europe Standard Time" "Lord Howe Standard Time" "Eastern Standard Time" "Eastern Standard Time_dstoff" "India Standard Time") do (
+            echo ##ZONE %%~z
+            tzutil /s %%z
+            tzutil /g
+            echo.
+            reg query HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation
+          )
+          exit /b 0
