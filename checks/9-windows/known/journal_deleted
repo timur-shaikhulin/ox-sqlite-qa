@@ -1,0 +1,3 @@
+a transaction: ok
+delete its journal: ok
+COMMIT: error 5898 (disk I/O error)

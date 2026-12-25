@@ -1,0 +1,11 @@
+a makes it: ok, ok
+b reads and writes while a does nothing: 1, ok
+a begins to write: ok, ok
+b reads beside it: error 5 (database is locked)
+b waits 500 ms: ok
+b writes: error 5 (database is locked)
+it waited: yes
+b waits 8 s: ok
+a commits and stays: ok
+b writes: ok
+both see: 1,2,3,4, 1,2,3,4

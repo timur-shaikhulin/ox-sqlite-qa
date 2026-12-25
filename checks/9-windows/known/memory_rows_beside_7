@@ -1,0 +1,3 @@
+first: error 7 (out of memory)
+again: ok
+rows: 200000|100000000

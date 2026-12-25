@@ -1,0 +1,4 @@
+temp_store: ok
+VACUUM of 90 MB, first: error 7 (out of memory)
+VACUUM of 90 MB, again: error 7 (out of memory)
+rows: 90000|90000000

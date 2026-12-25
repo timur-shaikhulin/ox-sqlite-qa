@@ -97,6 +97,7 @@ s07	checks/6-variant-hunt/repro/failed-parameter-copy-skips-engine.sh	35	accepte
 s07	checks/6-variant-hunt/repro/result-function-panics-on-large-value.sh	34	fixed
 s07	checks/8-real-projects/repro/crash-with-open-database.sh	218	accepted	.*
 s07	checks/8-real-projects/repro/small-reads.sh	223	accepted	.*
+s07	checks/6-folder-and-byte-locks/repro/hot-journal-zero-nsec-mtime-busy.sh	263	open
 s08	checks/6-fixers-finds/repro/fts5-auxdata-not-readable.sh	161	accepted	auxdata_(read_back|freed_with_clear_1)\t
 s08	checks/6-fixers-finds/repro/fts5-phrase-next.sh	205	open
 s08	checks/6-fuzz-and-speed/repro/counts-after-a-refused-write.sh	220	fixed

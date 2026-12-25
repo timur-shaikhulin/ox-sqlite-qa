@@ -1,0 +1,8 @@
+a makes it: wal, ok, ok
+a reader begins: open: error 266 (disk I/O error)
+a reader begins: open: error 266 (disk I/O error)
+500 transactions: ok
+a reader: open: error 266 (disk I/O error)
+a reader: open: error 266 (disk I/O error)
+after it: 500|125250, ok
+files after closing: a.db
