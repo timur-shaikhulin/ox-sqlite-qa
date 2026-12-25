@@ -52,6 +52,44 @@ impl ErrCfg {
     }
 }
 
+#[cfg(feature = "orig_044")]
+unsafe impl VTab for ErrTab {
+    type Aux = ErrCfg;
+    type Cursor = ErrCur;
+    fn connect(
+        _: &mut VTabConnection,
+        aux: Option<&ErrCfg>,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &[&str],
+    ) -> Result<(Cow<'static, CStr>, Self)> {
+        let cfg = aux.unwrap().clone();
+        cfg.check("connect")?;
+        Ok((c"CREATE TABLE x(a)".into(), ErrTab(cfg)))
+    }
+    fn best_index(&self, info: &mut IndexInfo) -> Result<bool> {
+        self.0.check("best_index")?;
+        if self.0.method == "rhs_bounds" {
+            let r0 = val(info.rhs_value(0).map(|o| o.map(|_| 1)));
+            let r99 = val(info.rhs_value(99).map(|o| o.map(|_| 1)));
+            let rmax = val(info.rhs_value(usize::MAX).map(|o| o.map(|_| 1)));
+            let c0 = val(info.collation(0).map(str::to_owned));
+            let c99 = val(info.collation(99).map(str::to_owned));
+            return Err(Error::ModuleError(format!(
+                "r0={r0}|r99={r99}|rmax={rmax}|c0={c0}|c99={c99}"
+            )));
+        }
+        let _ = info.set_idx_str("p");
+        Ok(true)
+    }
+    fn open(&mut self) -> Result<ErrCur> {
+        self.0.check("open")?;
+        Ok(ErrCur(self.0.clone()))
+    }
+}
+
+#[cfg(not(feature = "orig_044"))]
 impl VTab for ErrTab {
     type Aux = ErrCfg;
     type Cursor = ErrCur;
@@ -79,9 +117,6 @@ impl VTab for ErrTab {
                 "r0={r0}|r99={r99}|rmax={rmax}|c0={c0}|c99={c99}"
             )));
         }
-        #[cfg(feature = "orig_044")]
-        let _ = info.set_idx_str("p");
-        #[cfg(not(feature = "orig_044"))]
         info.set_idx_str("p");
         Ok(true)
     }
@@ -91,6 +126,27 @@ impl VTab for ErrTab {
     }
 }
 
+#[cfg(feature = "orig_044")]
+impl CreateVTab for ErrTab {
+    const KIND: VTabKind = VTabKind::Default;
+    fn create(
+        db: &mut VTabConnection,
+        aux: Option<&ErrCfg>,
+        m: &str,
+        d: &str,
+        t: &str,
+        a: &[&str],
+    ) -> Result<(Cow<'static, CStr>, Self)> {
+        let cfg = aux.unwrap().clone();
+        cfg.check("create")?;
+        Self::connect(db, Some(&cfg), m, d, t, a)
+    }
+    fn destroy(&self) -> Result<()> {
+        self.0.check("destroy")
+    }
+}
+
+#[cfg(not(feature = "orig_044"))]
 impl CreateVTab for ErrTab {
     const KIND: VTabKind = VTabKind::Default;
     fn create(
@@ -110,12 +166,29 @@ impl CreateVTab for ErrTab {
     }
 }
 
-impl VTabCursor for ErrCur {
-    #[cfg(feature = "orig_044")]
+#[cfg(feature = "orig_044")]
+unsafe impl VTabCursor for ErrCur {
     fn filter(&mut self, _: c_int, _: Option<&CStr>, _: &Filters<'_>) -> Result<()> {
         self.0.check("filter")
     }
-    #[cfg(not(feature = "orig_044"))]
+    fn next(&mut self) -> Result<()> {
+        self.0.check("next")
+    }
+    fn eof(&self) -> bool {
+        false
+    }
+    fn column(&self, ctx: &mut Context, _: c_int) -> Result<()> {
+        ctx.set_result(42i64)?;
+        self.0.check("column")
+    }
+    fn rowid(&self) -> Result<i64> {
+        self.0.check("rowid")?;
+        Ok(1)
+    }
+}
+
+#[cfg(not(feature = "orig_044"))]
+impl VTabCursor for ErrCur {
     fn filter(&mut self, _: c_int, _: Option<&str>, _: &Filters<'_>) -> Result<()> {
         self.0.check("filter")
     }
