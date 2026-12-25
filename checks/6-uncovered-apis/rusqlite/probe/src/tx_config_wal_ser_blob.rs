@@ -1,7 +1,6 @@
 use crate::util::*;
 use rusqlite::blob::ZeroBlob;
 use rusqlite::config::DbConfig;
-use rusqlite::hooks::Wal;
 use rusqlite::limits::Limit;
 use rusqlite::serialize::Data;
 use rusqlite::wal::CheckpointMode;
@@ -109,7 +108,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB);")?;
             let l = log();
             let lcb = l.clone();
-            c.wal_hook(Some(move |w: &mut Wal<'_>, pages: i32| {
+            c.wal_hook(Some(move |w, pages: i32| {
                 let name = w.name().to_string_lossy().into_owned();
                 let ck = if pages >= 3 {
                     w.checkpoint_v2(CheckpointMode::PASSIVE).map(|(a, b)| format!("({},{})", a > 0, b >= 0))
@@ -133,11 +132,18 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             c.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
             let l = log();
             let lcb = l.clone();
-            c.wal_hook(Some(move |_: &mut Wal<'_>, pages: i32| {
+            c.wal_hook(Some(move |_, pages: i32| {
                 push(&lcb, format!("p={pages}"));
                 Ok(())
             }))?;
-            c.wal_hook(None::<fn(&mut Wal<'_>, i32) -> Result<()>>)?;
+            c.wal_hook(if false {
+                Some(|w, _: i32| {
+                    w.checkpoint()?;
+                    Ok(())
+                })
+            } else {
+                None
+            })?;
             c.execute("INSERT INTO t VALUES(2)", [])?;
             let nonwal = val(c.wal_checkpoint_v2(Some("main"), CheckpointMode::PASSIVE));
             let baddb = val(c.wal_checkpoint_v2(Some("nope"), CheckpointMode::PASSIVE));
@@ -237,7 +243,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             }
             let c_rw = Connection::open(&path)?;
             c_rw.execute("ATTACH ':memory:' AS aux", [])?;
-            let ts0 = c_rw.transaction_state(None)?;
+            let ts0 = c_rw.transaction_state(None::<&str>)?;
             assert_eq!(ts0, TransactionState::None);
             c_rw.execute("BEGIN", [])?;
             let ts_r = {

@@ -1,7 +1,7 @@
 use crate::util::*;
 use fallible_iterator::FallibleIterator;
 use fallible_streaming_iterator::FallibleStreamingIterator;
-use rusqlite::types::{Value, ValueRef};
+use rusqlite::types::Value;
 use rusqlite::{named_params, params, params_from_iter, Batch, Connection, OpenFlags, PrepFlags, Result, ToSql};
 use std::path::Path;
 
@@ -152,17 +152,20 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let c = memory()?;
             c.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES(1),(2),(3);")?;
             let mut st = c.prepare("SELECT x FROM t ORDER BY x")?;
-            let mut m = st.query([])?.mapped(|r| r.get::<_, i64>(0).map(|v| v * 10));
             let mut mv = Vec::new();
-            while let Some(v) = m.next() {
-                mv.push(v?);
+            {
+                let mut m = st.query([])?.mapped(|r| r.get::<_, i64>(0).map(|v| v * 10));
+                while let Some(v) = m.next() {
+                    mv.push(v?);
+                }
             }
-            let mut at = st.query([])?.and_then(|r| -> std::result::Result<i64, MyErr> {
-                let x: i64 = r.get(0)?;
-                if x == 2 { Err(MyErr("two".into())) } else { Ok(x) }
-            });
-            let a1 = format!("{:?}", at.next());
-            let a2 = format!("{:?}", at.next());
+            let (a1, a2) = {
+                let mut at = st.query([])?.and_then(|r| -> std::result::Result<i64, MyErr> {
+                    let x: i64 = r.get(0)?;
+                    if x == 2 { Err(MyErr("two".into())) } else { Ok(x) }
+                });
+                (format!("{:?}", at.next()), format!("{:?}", at.next()))
+            };
 
             let mut raw = st.query([])?;
             let has_stmt = raw.as_ref().map(|s| s.column_count()).unwrap_or(0);

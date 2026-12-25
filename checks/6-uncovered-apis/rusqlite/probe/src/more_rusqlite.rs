@@ -65,6 +65,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                     TraceEvent::Row(s) => push(&lcb, format!("row:{}", s.sql())),
                     TraceEvent::Profile(s, _) => push(&lcb, format!("prof:{}", s.sql())),
                     TraceEvent::Close(_) => push(&lcb, "close"),
+                    _ => push(&lcb, "other"),
                 }),
             )?;
             let x: i64 = c.query_row("SELECT ?1 + 1", [41], |r| r.get(0))?;
@@ -93,10 +94,12 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                         break;
                     }
                 }
+                drop(bk);
                 let cnt = int(&dst, "SELECT count(*) FROM t")?;
                 let mut dst2 = memory()?;
                 let bk2 = Backup::new(&src, &mut dst2)?;
                 bk2.run_to_completion(5, Duration::ZERO, None)?;
+                drop(bk2);
                 let cnt2 = int(&dst2, "SELECT count(*) FROM t")?;
                 return Ok(Some(format!("cnt=({cnt},{cnt2}) steps={steps:?}")));
             }
@@ -181,7 +184,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
         }
         "conn_open_flags_uri_and_busy_handler" => {
             let p = dir.join("uri.db");
-            let c1 = Connection::open_with_flags(&p, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_URI)?;
+            let mut c1 = Connection::open_with_flags(&p, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_URI)?;
             c1.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);")?;
 
             let uri = format!("file:{}?mode=ro", p.display());

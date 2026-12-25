@@ -332,7 +332,12 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
                 cg.add_stream(&mut ChunkedReader::new(w1.buf.clone(), 2))?;
                 cg.output()?
             })?;
-            format!("cs_len_nonempty={} ps_len_nonempty={} eq_cs={eq_cs} w1={} w2={}", !w1.buf.is_empty(), !w2.buf.is_empty(), w1.buf.len(), w2.buf.len())
+            let eq_ps = dump_changeset(&ps)? == dump_changeset(&{
+                let mut cg = Changegroup::new()?;
+                cg.add_stream(&mut ChunkedReader::new(w2.buf.clone(), 2))?;
+                cg.output()?
+            })?;
+            format!("cs_len_nonempty={} ps_len_nonempty={} eq_cs={eq_cs} eq_ps={eq_ps} w1={} w2={}", !w1.buf.is_empty(), !w2.buf.is_empty(), w1.buf.len(), w2.buf.len())
         }
         "sess_invert_concat_strm_tiny_chunks" => {
             let c = memory()?;

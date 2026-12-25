@@ -4,6 +4,7 @@ use libsqlite3_sys::*;
 use std::ffi::{c_char, c_int, c_void};
 
 pub const SQLITE_CHECKPOINT_NOOP: c_int = -1;
+pub const SQLITE_CHANGEGROUP_CONFIG_PATCHSET: c_int = 1;
 
 pub const SQLITE_CARRAY_INT32: c_int = 0;
 pub const SQLITE_CARRAY_INT64: c_int = 1;
