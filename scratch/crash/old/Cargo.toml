@@ -1,0 +1,10 @@
+[package]
+name="old"
+version="0.0.0"
+edition="2024"
+[[bin]]
+name="crash-old"
+path="../src/main.rs"
+[dependencies]
+rusqlite={package="ox-rusqlite",path="../../../ox-old/crates/ox-rusqlite"}
+[workspace]

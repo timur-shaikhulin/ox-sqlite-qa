@@ -1,0 +1,10 @@
+[package]
+name="c"
+version="0.0.0"
+edition="2024"
+[[bin]]
+name="crash-c"
+path="../src/main.rs"
+[dependencies]
+rusqlite={version="=0.43.0",features=["bundled"]}
+[workspace]

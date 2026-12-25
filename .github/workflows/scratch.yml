@@ -1,8 +1,9 @@
 name: scratch
 on:
   push:
-    branches: [scratch/win-zone]
-permissions: {}
+    branches: [scratch/win-crash]
+permissions:
+  contents: read
 jobs:
   win:
     strategy:
@@ -10,15 +11,24 @@ jobs:
       matrix:
         os: [windows-latest, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
-      - shell: cmd
-        run: |
-          for %%z in ("W. Europe Standard Time" "Lord Howe Standard Time" "Eastern Standard Time" "Eastern Standard Time_dstoff" "India Standard Time") do (
-            echo ##ZONE %%~z
-            tzutil /s %%z
-            tzutil /g
-            echo.
-            reg query HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation
-          )
-          exit /b 0
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - run: |
+          git clone -q https://github.com/timur-shaikhulin/ox-sqlite ox-old
+          git -C ox-old checkout -q e1f47d99e1fa25613e1d73a9a0e873626b8e27c7
+          cp -r ox-old ox-new
+          cd ox-new && git apply ../scratch/crash/repair.patch && git status --short
+      - run: |
+          for p in c old new; do (cd scratch/crash/$p && CARGO_TARGET_DIR=../t-$p cargo build --release 2>&1 | grep -E "^error|Finished" -A5); done
+          mkdir r && cp scratch/crash/t-*/release/crash-*.exe r/
+      - run: |
+          cd r; P=$(cygpath -w "$PWD")
+          for k in during after; do for p in "c c" "old c" "new c" "old new" "new old" "new new"; do set -- $p
+            echo "== written by $1, recovered by $2, killed $k the commit"; ./crash-c.exe drive "$P\\crash-$1.exe" "$P\\crash-$2.exe" $k 12; done; done
+      - run: |
+          cd ox-new/crates/ox-rusqlite && cargo test --test level2 2>&1 | grep -E "^error|^test |test result|panicked"
