@@ -17,8 +17,8 @@ s01	checks/6-file-locking/repro/read-only-stays-exclusive.sh	232	fixed
 s01	checks/6-file-locking/repro/readers-refused.sh	238	fixed
 s01	checks/6-file-locking/repro/writer-beside-readers.sh	234	accepted	writer-beside-readers
 s01	checks/6-file-locking/repro/writer-loses-commits.sh	237	fixed
-s02	checks/6-database-copies/repro/backup-of-2-gib-out-of-memory.sh	249	open
-s02	checks/6-database-copies/repro/empty-source-loses-page-size.sh	250	open
+s02	checks/6-database-copies/repro/backup-of-2-gib-out-of-memory.sh	249	fixed
+s02	checks/6-database-copies/repro/empty-source-loses-page-size.sh	250	fixed
 s02	checks/6-variant-hunt-2/repro/localtime-slow-without-etc-localtime.sh	54	fixed-slow	5
 s02	checks/6-variant-hunt-2/repro/localtime-tz-file-path-is-utc.sh	55	fixed
 s02	checks/6-variant-hunt-2/repro/localtime-tz-summer-time-without-dates-is-utc.sh	53	fixed
@@ -79,7 +79,7 @@ s05	checks/6-variant-hunt-5/repro/unlock-notify-blob-open-hangs.sh	169	fixed
 s05	checks/6-variant-hunt-5/repro/wait-after-first-row-starts-again.sh	164	fixed
 s05	checks/6-variant-hunt-5/repro/wait-gives-up-its-lock.sh	166	open
 s06	checks/6-hooks-and-sessions/repro/blob-calls-slow.sh	239	open
-s06	checks/6-hooks-and-sessions/repro/preupdate-hook-slow.sh	235	open
+s06	checks/6-hooks-and-sessions/repro/preupdate-hook-slow.sh	235	fixed-slow
 s06	checks/6-variant-hunt-2/repro/interrupt-handle-slows-every-statement.sh	61	fixed-slow	5
 s06	checks/6-variant-hunt-2/repro/prepare-cached-slow-with-many-columns.sh	62	fixed-slow
 s06	checks/6-variant-hunt-3/repro/localtime-ignores-leap-seconds-of-zone-file.sh	87	fixed
@@ -132,7 +132,7 @@ s09	checks/6-variant-hunt-5/repro/api-rarray-copied.sh	202	open
 s09	checks/6-variant-hunt-5/repro/api-vtab-error-texts.sh	197	open
 s09	checks/6-variant-hunt-5/repro/api-vtab-index-text.sh	204	open
 s09	checks/6-variant-hunt-5/repro/session-iterate-stream-refused.sh	192	open
-s10	checks/6-out-of-descriptors/repro/no-descriptor-for-a-temporary-file.sh	256	open
+s10	checks/6-out-of-descriptors/repro/no-descriptor-for-a-temporary-file.sh	256	fixed
 s10	checks/6-out-of-descriptors/repro/out-of-descriptors-waits-for-a-lock.sh	255	fixed
 s10	checks/6-shared-memory/repro/attached-shared-memory-is-not-shared.sh	258	open
 s10	checks/6-shared-memory/repro/shared-memory-with-the-vfs-named.sh	257	open
