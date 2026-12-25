@@ -767,10 +767,14 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             assert_eq!(l.fts5_api_xCreateTokenizer(api, api, c"cv1", make_tokenizer(0)), SQLITE_OK);
             assert_eq!(l.fts5_api_xCreateTokenizer_v2(api, api, c"cv2", make_tokenizer_v2(2)), SQLITE_OK);
             let ft = l.alloc_record::<fts5_tokenizer>().unwrap();
-            let r1 = l.fts5_api_xFindTokenizer(api, api, c"cv2", None, ft);
+            let ud = l.sqlite3_malloc64(8).unwrap();
+            l.alloc_bytes(ud, 8).fill(0);
+            let r1 = l.fts5_api_xFindTokenizer(api, api, c"cv2", Some(ud.cast()), ft);
             l.free_record(ft);
-            let (r2, f2) = l.fts5_api_xFindTokenizer_v2(api, api, c"cv1", None);
+            l.alloc_bytes(ud, 8).fill(0);
+            let (r2, f2) = l.fts5_api_xFindTokenizer_v2(api, api, c"cv1", Some(ud.cast()));
             let v2 = f2.map_or(-1, |h| l.view(h).iVersion());
+            l.sqlite3_free(Some(ud));
             format!("v1_on_v2={r1};v2_on_v1={r2}:ver={v2}")
         }
         _ => unreachable!(),
