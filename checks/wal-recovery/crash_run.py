@@ -90,7 +90,7 @@ def as_documented(folder):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def one(shells, writer, reader, sql, after):
+def one(shells, writer, reader, sql, after, without_journal=False):
     with tempfile.TemporaryDirectory() as tmp:
         first, second = pathlib.Path(tmp) / "w", pathlib.Path(tmp) / "r"
         first.mkdir()
@@ -99,6 +99,8 @@ def one(shells, writer, reader, sql, after):
         shutil.copytree(first, second, symlinks=True)
         if reader != "ox":
             as_documented(second)
+        if without_journal:
+            (second / "test.db-journal").unlink(missing_ok=True)
         return b"--- writer\n" + werr + b"--- reader\n" + read(shells[reader], after, second)
 
 
@@ -115,6 +117,14 @@ def main(argv):
         if one(shells, "orig", "orig", sql, after) != expected:
             rows.append(("FLAKY", name, "orig-orig", ""))
             continue
+        # Two controls: the writer was killed after its last line, and a scenario about a journal
+        # that has to be rolled back really leaves one (without it the original reads something else).
+        if not expected.startswith(b"--- writer\nkilled\n"):
+            rows.append(("ERROR", name, "orig-orig", "the writer did not get to its end"))
+            continue
+        if name.startswith("hot-journal") and one(shells, "orig", "orig", sql, after, True) == expected:
+            rows.append(("ERROR", name, "orig-orig", "the journal is not needed"))
+            continue
         for writer, reader in (("orig", "ox"), ("ox", "orig"), ("ox", "ox")):
             got = one(shells, writer, reader, sql, after)
             if got == expected:
@@ -127,7 +137,7 @@ def main(argv):
     with open(results / "crash.tsv", "w") as f:
         for r in rows:
             f.write("\t".join(r) + "\n")
-    print("crash recovery: %d scenarios, %s" % (len(names), {s: sum(r[0] == s for r in rows) for s in ("SAME", "DIFF", "FLAKY")}))
+    print("crash recovery: %d scenarios, %s" % (len(names), {s: sum(r[0] == s for r in rows) for s in ("SAME", "DIFF", "FLAKY", "ERROR")}))
     for r in rows:
         if r[0] != "SAME":
             print("\t".join(r))
