@@ -1,0 +1,9 @@
+[package]
+name = "speed-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# (run.sh appends rusqlite: the original, or ox-rusqlite under its name)
+[dependencies]
