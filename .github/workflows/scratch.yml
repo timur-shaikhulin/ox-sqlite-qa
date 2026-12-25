@@ -33,11 +33,11 @@ jobs:
             reg query HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation
             foreach ($p in "c","old","new") { $p; & "r\crash-$p.exe" zone }
           }
-          & scratch/crash/own-zone.ps1 -Bias -60 -Summer -60 -Start 3,5,0,2 -End 10,5,0,3
+          & scratch/crash/own-zone.ps1 -Bias -60 -Summer -60 -Start 3,0,5,2 -End 10,0,5,3
           Look "own, as W. Europe"
-          & scratch/crash/own-zone.ps1 -Bias 300 -Summer -60 -Start 3,2,0,2 -End 11,1,0,2
+          & scratch/crash/own-zone.ps1 -Bias 300 -Summer -60 -Start 3,0,2,2 -End 11,0,1,2
           Look "own, as Eastern"
-          & scratch/crash/own-zone.ps1 -Bias -630 -Summer -30 -Start 10,1,0,2 -End 4,1,0,2
+          & scratch/crash/own-zone.ps1 -Bias -630 -Summer -30 -Start 10,0,1,2 -End 4,0,1,2
           Look "own, as Lord Howe"
           & scratch/crash/own-zone.ps1 -Bias -345 -Summer 0
           Look "own, as Nepal"
