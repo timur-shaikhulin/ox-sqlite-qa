@@ -1,50 +1,76 @@
 #!/usr/bin/env bash
-# Does run.sh judge rightly? Fake reproductions stand in for real ones; no engine is needed.
+# Does run.sh judge rightly? Fake programs stand in for the real ones; no engine is needed.
 set -u
 here=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
-mkdir -p "$T/checks/9-old-bugs" "$T/checks/x/repro"; cp "$here/run.sh" "$T/checks/9-old-bugs/"
-fake() { printf '%s\n' "$2" >"$T/checks/x/repro/$1.sh"; }
-fake same 'echo "no difference"'
-fake differs 'printf "DIFF\tcase_a\t1\t2\n"; exit 1'
-fake two 'printf "DIFF\tcase_a\t1\t2\nDIFF\tcase_b\t1\t2\n"; exit 1'
-fake other 'echo "== case_b: DIFF"; exit 1'
-fake silent 'exit 1'
-fake broken 'echo "harness failed, nothing is confirmed:"; exit 0'
-fake flaky 'echo "== case_a: FLAKY"; exit 0'
-fake crash 'exit 127'
-fake once '[ -e "$0.ran" ] && exit 0; touch "$0.ran"; printf "DIFF\tcase_a\t1\t2\n"; exit 1'
-fake broken-once '[ -e "$0.ran" ] && exit 0; touch "$0.ran"; echo "harness failed, nothing is confirmed:"'
-expect() { # SCRIPT STATE ACCEPTED -> RESULT EXIT
-  local rc got; rm -f "$T"/checks/x/repro/*.ran; rm -rf "$T/r"
-  printf 'a\tchecks/x/repro/%s.sh\t7\t%s\t%s\n' "$1" "$2" "$3" >"$T/checks/9-old-bugs/list.tsv"
-  GITHUB_STEP_SUMMARY=/dev/null SHARD=a RESULTS_DIR="$T/r" bash "$T/checks/9-old-bugs/run.sh" >"$T/out" 2>&1; rc=$?
-  got=$(sed -nE '3s/^\| ([^|]*) \|.*/\1/p' "$T/r/summary.md")
-  if [ "$got:$rc" = "$4:$5" ]; then echo "ok   $1, $2: $got"; else echo "BAD  $1, $2: $got, exit $rc; expected $4, exit $5"; bad=1; fi
+mkdir -p "$T/checks/9-old-bugs" "$T/checks/x/repro" "$T/checks/x/prog" "$T/checks/y/repro"; cp "$here/run.sh" "$T/checks/9-old-bugs/"
+# checks/x: scripts that name cases of the program prog, whose table the test sets; it counts its runs
+cat >"$T/checks/x/prog/part.sh" <<'EOS'
+echo run >>"$TABLES/runs"; n=$(wc -l <"$TABLES/runs"); f=$TABLES/$n; [ -e "$f" ] || f=$TABLES/1
+[ -s "$f" ] || exit 1
+echo "time_a: original 5 us, ox-sqlite 20 us"
+cp "$f" "$RESULTS_DIR/prog.tsv"
+EOS
+script() { printf '#!/usr/bin/env bash\n# a comment\nexec bash "$(dirname "$0")/../repro.sh" %s\n' "$2" >"$T/checks/x/repro/$1.sh"; }
+script a "prog 'case_a'"; script b "prog 'case_b|case_c'"; script gone "prog 'case_z'"; script text "prog 'case_a' 'None'"
+export TABLES=$T/tables
+run() { # LIST SHARD TABLE1 [TABLE2] -> $T/out, $T/r/summary.md, exit code
+  rm -rf "$T/r" "$TABLES"; mkdir "$TABLES"; printf "$3" >"$TABLES/1"; [ $# -lt 4 ] || printf "$4" >"$TABLES/2"
+  printf "$1" >"$T/checks/9-old-bugs/list.tsv"
+  GITHUB_STEP_SUMMARY=/dev/null SHARD=$2 RESULTS_DIR="$T/r" bash "$T/checks/9-old-bugs/run.sh" >"$T/out" 2>&1
 }
-expect same fixed "" ok 0
-expect differs fixed "" "IS BACK" 1
-expect once fixed "" "IS BACK" 1
-expect once fixed-slow "" ok 0
-expect differs fixed-slow "" "IS BACK" 1
-expect differs open "" known 0
-expect same open "" "MAY BE FIXED" 0
-expect differs accepted 'case_a\t' accepted 0
-expect two accepted 'case_a\t' "IS BACK" 1
-expect other accepted 'case_a' "IS BACK" 1
-expect silent accepted 'case_a' BROKEN 1
-expect same accepted 'case_a' "MAY BE FIXED" 0
-for f in broken flaky crash; do for s in fixed fixed-slow open; do expect $f $s "" BROKEN 1; done; done
-expect broken-once fixed "" ok 0
-expect same misspelt "" BROKEN 1
+expect() { # NAME SCRIPT STATE ACCEPTED RESULT EXIT RUNS TABLE1 [TABLE2]
+  local rc got want=$5:$6:$7 name=$1 l
+  l="s1\tchecks/x/repro/$2.sh\t7\t$3\t${4//\\/\\\\}\n"; shift 7
+  run "$l" s1 "$@"; rc=$?
+  got=$(sed -nE '3s/^\| ([^|]*) \|.*/\1/p' "$T/r/summary.md"):$rc:$(wc -l <"$TABLES/runs")
+  if [ "$got" = "$want" ]; then echo "ok   $name: $got"; else echo "BAD  $name: $got, expected $want"; bad=1; fi
+}
+same='SAME\tcase_a\t1\t1\nSAME\tcase_b\t1\t1\n'; diff='DIFF\tcase_a\t1\t2\nSAME\tcase_b\t1\t1\n'; flaky='FLAKY\tcase_a\t1\t2\n'
+expect "repaired, same" a fixed "" ok 0 1 "$same"
+expect "repaired, differs" a fixed "" "IS BACK" 1 1 "$diff" "$same"
+expect "another case differs" b fixed "" ok 0 1 "$diff"
+expect "slow twice" a fixed-slow "" "IS BACK" 1 2 "$diff" "$diff"
+expect "slow once" a fixed-slow "" ok 0 2 "$diff" "$same"
+expect "open, differs" a open "" known 0 1 "$diff"
+expect "open, same" a open "" "MAY BE FIXED" 0 1 "$same"
+expect "accepted as it is" a accepted 'case_a\t1\t2' accepted 0 1 "$diff"
+expect "accepted, now otherwise" a accepted 'case_a\t1\t3' "IS BACK" 1 1 "$diff"
+expect "accepted, one more case" b accepted 'case_b\t' "IS BACK" 1 1 'DIFF\tcase_b\t1\t2\nDIFF\tcase_c\t1\t2\n'
+expect "accepted, same" a accepted 'case_a' "MAY BE FIXED" 0 1 "$same"
+expect "no table, repaired" a fixed "" BROKEN 1 2 ""
+expect "no table, open" a open "" BROKEN 1 2 ""
+expect "no table once" a fixed "" ok 0 2 "" "$same"
+expect "no such case" gone fixed "" "BROKEN: no such case" 1 1 "$same"
+expect "no such case, open" gone open "" "BROKEN: no such case" 1 1 "$same"
+expect "unsteady twice" a fixed "" UNSTEADY 1 2 "$flaky"
+expect "unsteady once" a fixed "" ok 0 2 "$flaky" "$same"
+expect "open, unsteady" a open "" "known (unsteady)" 0 1 "$flaky"
+expect "with the text" text fixed "" "IS BACK" 1 1 'DIFF\tcase_a\t1\tNone\n'
+expect "without the text" text fixed "" ok 0 1 "$diff"
+expect "a misspelt state" a fxied "" BROKEN 1 2 "$diff"
+# two scripts of one program: one run, two results; and scripts that are programs of their own
+check() { # NAME EXIT TEXT...
+  local rc=$? name=$1 want=$2 t ok=1; shift 2
+  [ $rc = "$want" ] || ok=0; for t in "$@"; do grep -qF -- "$t" "$T/out" "$T/r/summary.md" || ok=0; done
+  if [ $ok = 1 ]; then echo "ok   $name"; else echo "BAD  $name, exit $rc"; cat "$T/out"; bad=1; fi
+}
+run 's1\tchecks/x/repro/a.sh\t7\tfixed\ns1\tchecks/x/repro/b.sh\t8\tfixed\n' s1 "$diff"; check "two scripts, one program" 1 "| IS BACK | #7 |" "| ok | #8 |"
+[ "$(wc -l <"$TABLES/runs")" = 1 ] || { echo "BAD  the program ran more than once"; bad=1; }
+own() { printf '%s\n' "$2" >"$T/checks/y/repro/$1.sh"; }
+own s 'exit 0'; own d 'echo DIFF; exit 1'; own h 'echo "harness failed, nothing is confirmed"; exit 0'; own c 'exit 127'
+for x in s:fixed:0:ok d:fixed:1:"IS BACK" d:open:0:known d:accepted:0:accepted h:fixed:1:BROKEN h:open:1:BROKEN c:open:1:BROKEN; do
+  IFS=: read -r n st rc r <<<"$x"; run "s1\tchecks/y/repro/$n.sh\t7\t$st\t.*\n" s1 ""; check "own program $n, $st" "$rc" "| $r | #7 |"
+done
+# a program that is told its cases (checks/6-file-locking)
+mkdir -p "$T/checks/z/repro"; printf 'exec bash "$(dirname "$0")/../repro.sh" one two\n' >"$T/checks/z/repro/a.sh"; printf 'exec bash "$(dirname "$0")/../repro.sh" three\n' >"$T/checks/z/repro/b.sh"
+echo 't=$1; shift; for c in "$@"; do if [ $c = two ]; then v=DIFF; else v=SAME; fi; printf "%s\t%s\t1\t2\n" $v $c; done >"$t"; echo "told: $*" >>"$TABLES/told"' >"$T/checks/z/cases.sh"
+run 's1\tchecks/z/repro/a.sh\t7\tfixed\ns1\tchecks/z/repro/b.sh\t8\tfixed\n' s1 ""; check "told its cases" 1 "| IS BACK | #7 |" "| ok | #8 |"
+[ "$(cat "$TABLES/told")" = "told: one three two" ] || { echo "BAD  told: $(cat "$TABLES/told")"; bad=1; }
 # the shard "new": what is not on the list runs without deciding anything; a wrong list fails
-new() { # LIST SHARDS EXIT TEXT
-  local rc; rm -rf "$T/r"; printf "$1" >"$T/checks/9-old-bugs/list.tsv"; printf "$2" >"$T/checks/9-old-bugs/SHARDS"
-  SHARD=new RESULTS_DIR="$T/r" GITHUB_STEP_SUMMARY=/dev/null bash "$T/checks/9-old-bugs/run.sh" >"$T/out" 2>&1; rc=$?
-  if [ $rc = "$3" ] && grep -qF -- "$4" "$T/out" "$T/r/summary.md"; then echo "ok   new: $4"; else echo "BAD  new, exit $rc: $4"; bad=1; fi
-}
-rm "$T"/checks/x/repro/{two,other,silent,broken,flaky,crash,once,broken-once}.sh; rm -f "$T"/checks/x/repro/*.ran
-new 'a\tchecks/x/repro/same.sh\t7\tfixed\n' 'a\nnew\n' 0 'not on the list: differs'
-new 'a\tchecks/x/repro/gone.sh\t7\tfixed\n' 'a\nnew\n' 1 'does not exist'
-new 'a\tchecks/x/repro/same.sh\t7\tfixed\n' 'b\nnew\n' 1 'do not name the same shards'
+rm -r "$T/checks/y" "$T/checks/z" "$T"/checks/x/repro/{b,gone,text}.sh; script new "prog 'case_b'"; echo 'exit 0' >"$T/checks/9-old-bugs/selftest.sh"
+shards() { printf "$1" >"$T/checks/9-old-bugs/SHARDS"; }
+shards 's1\nnew\n'; run 's1\tchecks/x/repro/a.sh\t7\tfixed\n' new 'DIFF\tcase_b\t1\t2\n'; check "not on the list" 0 "not on the list: differs"
+run 's1\tchecks/x/repro/lost.sh\t7\tfixed\n' new "$same"; check "a listed script is missing" 1 "does not exist"
+shards 's2\nnew\n'; run 's1\tchecks/x/repro/a.sh\t7\tfixed\n' new "$same"; check "list and SHARDS differ" 1 "do not name the same shards"
 [ $bad = 0 ] && echo "SELFTEST: PASS" || echo "SELFTEST: FAILED"
 exit $bad
