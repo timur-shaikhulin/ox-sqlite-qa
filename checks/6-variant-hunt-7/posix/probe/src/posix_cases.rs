@@ -26,6 +26,7 @@ pub const CASES: &[&str] = &[
     "fld_zero_page_sync_off_and_exclusive",
     "brl_zero_page_open_then_orig_write_modes",
     "brl_zero_page_attached_aux_orig_write",
+    "brl_attached_aux_orig_write",
     // hot journal & zeroed WAL -shm & cp -r recovery
     "fld_hot_journal_delete_truncate_persist",
     "brl_hot_journal_delete_truncate_persist",
@@ -90,11 +91,8 @@ fn make_wal_db(db: &Path, checkpoint: bool) -> Result<()> {
 }
 
 fn make_wal_with_leftover_files(db: &Path) -> Result<()> {
-    make_wal_db(db, false)?;
-    // Copy db, -wal, -shm to simulate a closed DB whose -wal/-shm were left behind
     let wal_bytes = fs::read(beside(db, "-wal")).unwrap_or_default();
     let shm_bytes = fs::read(beside(db, "-shm")).unwrap_or_default();
-    // Reopen and switch? No, just write a second DB with the exact bytes
     let dst = db.with_file_name("snap.db");
     fs::copy(db, &dst).unwrap();
     if !wal_bytes.is_empty() {
@@ -246,11 +244,11 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             kill_and_wait(child);
             let uri_h = format!("file:{}?immutable=1", hdb.display());
             let c_h = open_uri(&uri_h, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            let r_h = say(text(&c_h, "SELECT count(*), min(v) FROM t"));
+            let r_h = say(text(&c_h, "SELECT count(*) || ':' || min(v) FROM t"));
             drop(c_h);
             // Normal open after immutable still rolls back hot journal
             let c_n = Connection::open(&hdb)?;
-            let r_n = say(text(&c_n, "SELECT count(*), min(v), max(v) FROM t"));
+            let r_n = say(text(&c_n, "SELECT count(*) || ':' || min(v) || ':' || max(v) FROM t"));
             let ic = integrity(&c_n);
             format!("wal_imm={r_w} hot_imm={r_h} hot_norm={r_n} ic={ic}")
         }
@@ -290,6 +288,19 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let c = Connection::open(&main_db)?;
             c.execute("ATTACH ?1 AS aux", [&aux_db.display().to_string()])?;
             // aux_db has 0 pages while main_db has pages
+            let sh = shell(&aux_db, "CREATE TABLE t_ext(x INT); INSERT INTO t_ext VALUES (5);");
+            let wr = say_ok(c.execute_batch("BEGIN; INSERT INTO main.m VALUES (2); CREATE TABLE aux.t_mine(x INT); INSERT INTO aux.t_mine VALUES (6); COMMIT;"));
+            let q = say(int(&c, "SELECT (SELECT sum(x) FROM main.m) + (SELECT sum(x) FROM aux.t_ext) + (SELECT sum(x) FROM aux.t_mine)"));
+            let ic = integrity(&c);
+            format!("sh={sh} wr={wr} q={q} ic={ic}")
+        }
+        "brl_attached_aux_orig_write" => {
+            let main_db = dir.join("bm.db");
+            let aux_db = dir.join("ba.db");
+            Connection::open(&main_db)?.execute_batch("CREATE TABLE m(x INT); INSERT INTO m VALUES (1);")?;
+            Connection::open(&aux_db)?.execute_batch("CREATE TABLE a0(x INT); INSERT INTO a0 VALUES (10);")?;
+            let c = Connection::open(&main_db)?;
+            c.execute("ATTACH ?1 AS aux", [&aux_db.display().to_string()])?;
             let sh = shell(&aux_db, "CREATE TABLE t_ext(x INT); INSERT INTO t_ext VALUES (5);");
             let wr = say_ok(c.execute_batch("BEGIN; INSERT INTO main.m VALUES (2); CREATE TABLE aux.t_mine(x INT); INSERT INTO aux.t_mine VALUES (6); COMMIT;"));
             let q = say(int(&c, "SELECT (SELECT sum(x) FROM main.m) + (SELECT sum(x) FROM aux.t_ext) + (SELECT sum(x) FROM aux.t_mine)"));
@@ -394,6 +405,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let c = Connection::open(&db3)?;
             let res = say(text(&c, "SELECT count(*) || ':' || min(v) || ':' || max(v) FROM t"));
             let ic = integrity(&c);
+            drop(c);
             format!("res={res} ic={ic} j_left={}", exists_any(&j3))
         }
         "fld_proc_locks_32kb_churn" => {
