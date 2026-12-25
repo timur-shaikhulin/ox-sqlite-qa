@@ -138,7 +138,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                 Ok(())
             }))?;
             c.wal_hook(if false {
-                Some(|w, _: i32| {
+                Some(|w: &mut Wal, _: i32| {
                     w.checkpoint()?;
                     Ok(())
                 })
