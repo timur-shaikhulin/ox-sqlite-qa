@@ -1,0 +1,10 @@
+[package]
+name = "lock-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+
+# (part.sh appends rusqlite: the original, ox-rusqlite, or ox-rusqlite+byte_range_locks)
