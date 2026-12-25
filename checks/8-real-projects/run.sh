@@ -175,3 +175,19 @@ for round in $(seq "$ROUNDS"); do
   done
 done
 python3 -I "$here/compare.py" "$SHARD" "$RESULTS_DIR" "$ROUNDS" "$RESULTS_DIR"
+if [ -n "${PERF:-}" ]; then
+  sudo -n apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" time >/dev/null 2>&1 || sudo -n apt-get install -y -qq linux-tools-azure time >/dev/null 2>&1 || true
+  sudo -n sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 || true
+  for t in $PERF; do for e in orig ox; do
+    bin=$(find "$work/target-$e/release/deps" -maxdepth 1 -name 'iii-*' -type f -perm -u+x -size +5M | xargs ls -S | head -1)
+    full=$(sudo -n -u tests "$bin" --list 2>/dev/null | grep "::$t: test" | head -1 | sed 's/: test$//')
+    echo "== PERF $e $full"
+    ( cd "$work/$e/project/engine" && sudo -n -u tests env TMPDIR=/tmp /usr/bin/time -f "%e s wall, %U s user, %S s system, %w waits, %c switches" "$bin" --exact "$full" 2>&1 | grep -E " wall|test result|EVIDENCE" )
+    ( cd "$work/$e/project/engine" && sudo -n perf record -q -F 400 -g -o /tmp/p.data -- sudo -n -u tests "$bin" --exact "$full" >/dev/null 2>&1 )
+    sudo -n perf report -i /tmp/p.data --no-children -g none --percent-limit 0.8 --stdio 2>/dev/null | grep -v '^#' | grep . | cut -c1-170 | head -40
+    echo "-- with callees"
+    sudo -n perf report -i /tmp/p.data --children -g none --percent-limit 4 --stdio 2>/dev/null | grep -v '^#' | grep . | cut -c1-190 | head -70
+    sudo -n strace -V >/dev/null 2>&1 || sudo -n apt-get install -y -qq strace >/dev/null 2>&1
+    ( cd "$work/$e/project/engine" && sudo -n -u tests timeout 170 strace -f -c -o /tmp/st.txt "$bin" --exact "$full" >/dev/null 2>&1; head -22 /tmp/st.txt; sudo -n rm -f /tmp/st.txt )
+  done; done
+fi
