@@ -1,0 +1,5 @@
+# one area each (stage.json, "shards")
+printf
+numeric
+fts5
+rtree

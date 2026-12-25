@@ -1,0 +1,177 @@
+-- R-Tree: what is stored for each kind of coordinate. Rounding outwards to
+-- 32-bit floats, the limits of floats and of 32-bit integers, NULL, text and
+-- blob coordinates, rowid types, and the min<=max check in each dimension.
+.headers off
+.nullvalue NULL
+
+-- 1. rounding of single values: each value is stored as min and as max
+CREATE TABLE val(k INTEGER PRIMARY KEY, v);
+INSERT INTO val VALUES(1,0),(2,0.0),(3,-0.0),(4,1),(5,-1),(6,0.5),(7,-0.5),(8,0.1),(9,-0.1),(10,0.3),(11,-0.3);
+INSERT INTO val VALUES(12,1.0000001),(13,-1.0000001),(14,1.00000011920928955078125),(15,0.99999994),(16,0.99999997),(17,-0.99999997);
+INSERT INTO val VALUES(20,16777215),(21,16777216),(22,16777217),(23,16777218),(24,16777219),(25,16777220),(26,33554433),(27,33554434),(28,33554435);
+INSERT INTO val VALUES(30,-16777215),(31,-16777216),(32,-16777217),(33,-16777218),(34,-16777219),(35,-16777220),(36,-33554433),(37,-33554434),(38,-33554435);
+INSERT INTO val VALUES(40,2147483647),(41,2147483648),(42,-2147483647),(43,-2147483648),(44,4294967295),(45,4294967296),(46,-4294967297);
+INSERT INTO val VALUES(50,281474976710655),(51,281474976710656),(52,281474976710657),(53,-281474976710655),(54,-281474976710657);
+INSERT INTO val VALUES(60,9007199254740991),(61,9007199254740992),(62,9007199254740993),(63,9223372036854775807),(64,-9223372036854775808),(65,9223372036854775000),(66,-9223372036854775000);
+INSERT INTO val VALUES(70,1e-50),(71,-1e-50),(72,1.4e-45),(73,-1.4e-45),(74,2.8e-45),(75,1.17549435e-38),(76,1e-38),(77,-1e-38),(78,1e-300),(79,-1e-300);
+INSERT INTO val VALUES(80,3.4e38),(81,-3.4e38),(82,3.4028234663852886e38),(83,-3.4028234663852886e38),(84,3.4028235e38),(85,-3.4028235e38),(86,3.41e38),(87,-3.41e38);
+INSERT INTO val VALUES(90,1e39),(91,-1e39),(92,1e300),(93,-1e300),(94,9e999),(95,-9e999);
+INSERT INTO val VALUES(100,3.14159265358979),(101,-3.14159265358979),(102,123456.789),(103,-123456.789),(104,100000000),(105,100000001),(106,-100000001),(107,1000000007);
+CREATE VIRTUAL TABLE r USING rtree(id,lo,hi);
+INSERT INTO r SELECT k,v,v FROM val ORDER BY k;
+.mode quote
+SELECT v.k,v.v,r.lo,r.hi FROM val v JOIN r ON r.id=v.k ORDER BY v.k;
+.mode list
+SELECT k, r.lo<=v, r.hi>=v, r.lo=v, r.hi=v, r.lo=r.hi FROM val JOIN r ON r.id=k ORDER BY k;
+SELECT k, printf('%.17g',lo), printf('%.17g',hi) FROM val JOIN r ON r.id=k ORDER BY k;
+SELECT nodeno, rtreedepth(data), hex(data) FROM r_node ORDER BY nodeno;
+SELECT nodeno, rtreenode(1,data) FROM r_node ORDER BY nodeno;
+SELECT rtreecheck('r');
+-- the stored values must find their own row again
+SELECT count(*) FROM val v WHERE NOT EXISTS(SELECT 1 FROM r WHERE r.lo<=v.v AND r.hi>=v.v AND r.id=v.k);
+SELECT v.k, (SELECT group_concat(id,',' ORDER BY id) FROM r WHERE lo<=v.v AND hi>=v.v) FROM val v ORDER BY v.k;
+SELECT v.k, (SELECT count(*) FROM r WHERE lo<v.v), (SELECT count(*) FROM r WHERE hi>v.v) FROM val v ORDER BY v.k;
+
+-- 2. a value read back and stored again must not move
+CREATE VIRTUAL TABLE r2 USING rtree(id,lo,hi);
+INSERT INTO r2 SELECT id,lo,hi FROM r ORDER BY id;
+SELECT count(*) FROM r JOIN r2 USING(id) WHERE r.lo IS r2.lo AND r.hi IS r2.hi;
+UPDATE r2 SET lo=lo,hi=hi;
+SELECT count(*) FROM r JOIN r2 USING(id) WHERE r.lo IS r2.lo AND r.hi IS r2.hi;
+SELECT rtreecheck('r2');
+
+-- 3. many fractions of both signs
+CREATE VIRTUAL TABLE fr USING rtree(id,a0,a1,b0,b1);
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<150)
+INSERT INTO fr SELECT i, i/7.0, i/7.0, -i/7.0, -i/7.0 FROM n;
+SELECT id, a0, a1, b0, b1 FROM fr WHERE id<=40 ORDER BY id;
+SELECT id, a0=a1, b0=b1, a0=-b1, a1=-b0 FROM fr ORDER BY id;
+SELECT sum(a0<=id/7.0), sum(a1>=id/7.0), sum(b0<=-id/7.0), sum(b1>=-id/7.0), sum(a0=id/7.0) FROM fr;
+SELECT rtreecheck('fr');
+
+-- 4. rtree_i32: conversion and limits
+CREATE TABLE iv(k INTEGER PRIMARY KEY, v);
+INSERT INTO iv VALUES(1,0),(2,1),(3,-1),(4,1.9),(5,-1.9),(6,0.9999),(7,-0.9999);
+INSERT INTO iv VALUES(10,2147483646),(11,2147483647),(12,2147483648),(13,2147483649),(14,-2147483647),(15,-2147483648),(16,-2147483649);
+INSERT INTO iv VALUES(20,4294967295),(21,4294967296),(22,4294967297),(23,-4294967296),(24,9223372036854775807),(25,-9223372036854775808);
+INSERT INTO iv VALUES(30,2147483647.0),(31,2147483647.9),(32,2147483648.0),(33,-2147483648.0),(34,-2147483648.9),(35,-2147483649.0),(36,1e10),(37,-1e30),(38,9e999),(39,-9e999);
+INSERT INTO iv VALUES(40,'12'),(41,'12abc'),(42,'abc'),(43,''),(44,' 7 '),(45,'-3.9'),(46,'1e3'),(47,'0x10'),(48,'99999999999'),(49,'-99999999999');
+INSERT INTO iv VALUES(50,NULL),(51,x''),(52,x'3132'),(53,x'01020304');
+CREATE VIRTUAL TABLE ri USING rtree_i32(id,lo,hi);
+INSERT INTO ri SELECT k,v,v FROM iv ORDER BY k;
+.mode quote
+SELECT k,v,lo,hi FROM iv JOIN ri ON id=k ORDER BY k;
+.mode list
+SELECT typeof(lo),typeof(hi),typeof(id),count(*) FROM ri GROUP BY 1,2,3;
+SELECT nodeno, rtreedepth(data), hex(data) FROM ri_node ORDER BY nodeno;
+SELECT rtreecheck('ri');
+
+-- 5. the same odd values in a float tree
+CREATE VIRTUAL TABLE rt USING rtree(id,lo,hi);
+INSERT INTO rt SELECT k,v,v FROM iv ORDER BY k;
+.mode quote
+SELECT k,v,lo,hi FROM iv JOIN rt ON id=k ORDER BY k;
+.mode list
+SELECT rtreecheck('rt');
+
+-- 6. min > max in each dimension: which columns are named
+CREATE VIRTUAL TABLE c5 USING rtree(id,a0,a1,b0,b1,c0,c1,d0,d1,e0,e1);
+INSERT INTO c5 VALUES(1,1,0,0,1,0,1,0,1,0,1);
+INSERT INTO c5 VALUES(1,0,1,1,0,0,1,0,1,0,1);
+INSERT INTO c5 VALUES(1,0,1,0,1,1,0,0,1,0,1);
+INSERT INTO c5 VALUES(1,0,1,0,1,0,1,1,0,0,1);
+INSERT INTO c5 VALUES(1,0,1,0,1,0,1,0,1,1,0);
+INSERT INTO c5 VALUES(1,0,1,0,1,1,0,1,0,1,0);
+INSERT INTO c5 VALUES(1,0,0,1,1,2,2,3,3,4,4);
+SELECT * FROM c5;
+CREATE VIRTUAL TABLE j5 USING rtree_i32(id,a0,a1,b0,b1,c0,c1,d0,d1,e0,e1);
+INSERT INTO j5 VALUES(1,1,0,0,1,0,1,0,1,0,1);
+INSERT INTO j5 VALUES(1,0,1,1,0,0,1,0,1,0,1);
+INSERT INTO j5 VALUES(1,0,1,0,1,1,0,0,1,0,1);
+INSERT INTO j5 VALUES(1,0,1,0,1,0,1,1,0,0,1);
+INSERT INTO j5 VALUES(1,0,1,0,1,0,1,0,1,1,0);
+INSERT INTO j5 VALUES(1,0,0,1,1,2,2,3,3,4,4);
+SELECT * FROM j5;
+CREATE VIRTUAL TABLE "we ird" USING rtree(id,"min x","max'x");
+INSERT INTO "we ird" VALUES(1,2,1);
+INSERT INTO "we ird" VALUES(1,1,2);
+INSERT INTO "we ird" VALUES(1,3,4);
+
+-- 7. min > max that rounding hides, and values one step apart
+CREATE VIRTUAL TABLE h USING rtree(id,lo,hi);
+INSERT INTO h VALUES(1,1.00000001,1.0);
+INSERT INTO h VALUES(2,1.0000002,1.0);
+INSERT INTO h VALUES(3,16777217,16777216);
+INSERT INTO h VALUES(4,16777218,16777216);
+INSERT INTO h VALUES(5,-16777216,-16777217);
+INSERT INTO h VALUES(6,-16777216,-16777218);
+INSERT INTO h VALUES(7,0.0,-0.0);
+INSERT INTO h VALUES(8,-0.0,0.0);
+INSERT INTO h VALUES(9,1e-50,0);
+INSERT INTO h VALUES(10,0,-1e-50);
+INSERT INTO h VALUES(11,1e-50,-1e-50);
+INSERT INTO h VALUES(12,1e39,3.4028234663852886e38);
+INSERT INTO h VALUES(13,9e999,3.4028234663852886e38);
+INSERT INTO h VALUES(14,9e999,9e999);
+INSERT INTO h VALUES(15,-9e999,-9e999);
+INSERT INTO h VALUES(16,-9e999,9e999);
+INSERT INTO h VALUES(17,NULL,NULL);
+INSERT INTO h VALUES(18,NULL,-1);
+INSERT INTO h VALUES(19,1,NULL);
+INSERT INTO h VALUES(20,'5','4');
+INSERT INTO h VALUES(21,'4','5');
+INSERT INTO h VALUES(22,'b','a');
+INSERT INTO h VALUES(23,-3,-4);
+INSERT INTO h VALUES(24,-4,-3);
+.mode quote
+SELECT * FROM h ORDER BY id;
+.mode list
+CREATE VIRTUAL TABLE hi USING rtree_i32(id,lo,hi);
+INSERT INTO hi VALUES(1,1.9,1.1);
+INSERT INTO hi VALUES(2,2147483648,2147483647);
+INSERT INTO hi VALUES(3,2147483647,2147483646);
+INSERT INTO hi VALUES(4,-2147483648,-2147483649);
+INSERT INTO hi VALUES(5,-2147483647,-2147483648);
+INSERT INTO hi VALUES(6,-2147483648,2147483647);
+INSERT INTO hi VALUES(7,2147483647,-2147483648);
+INSERT INTO hi VALUES(8,'x',NULL);
+INSERT INTO hi VALUES(9,0,-1);
+INSERT INTO hi VALUES(10,-1,-1);
+SELECT * FROM hi ORDER BY id;
+SELECT rtreecheck('h'),rtreecheck('hi');
+
+-- 8. updates pass through the same rounding and the same check
+UPDATE h SET lo=0.1,hi=0.1 WHERE id=1;
+UPDATE h SET lo=hi+1 WHERE id=24;
+UPDATE h SET hi=1e39 WHERE id=24;
+UPDATE h SET lo=-1e39 WHERE id=24;
+UPDATE hi SET lo=hi+1 WHERE id=10;
+UPDATE hi SET lo=lo-0.5 WHERE id=10;
+UPDATE hi SET hi=1e10 WHERE id=10;
+.mode quote
+SELECT * FROM h WHERE id IN(1,24) ORDER BY id;
+SELECT * FROM hi WHERE id=10;
+
+-- 9. rowid values
+CREATE VIRTUAL TABLE k USING rtree(id,lo,hi,+why);
+INSERT INTO k VALUES(0,0,1,'zero');
+INSERT INTO k VALUES(-1,0,1,'minus one');
+INSERT INTO k VALUES(-9223372036854775808,0,1,'smallest');
+INSERT INTO k VALUES('17',0,1,'text 17');
+INSERT INTO k VALUES(18.0,0,1,'real 18');
+INSERT INTO k VALUES(19.5,0,1,'real 19.5');
+INSERT INTO k VALUES('20abc',0,1,'text 20abc');
+INSERT INTO k VALUES('abc',0,1,'text abc');
+INSERT INTO k VALUES(x'31',0,1,'blob');
+INSERT INTO k VALUES(NULL,0,1,'null');
+SELECT last_insert_rowid();
+INSERT INTO k(lo,hi,why) VALUES(0,1,'absent');
+SELECT last_insert_rowid();
+INSERT INTO k VALUES(4294967296,0,1,'2 to the 32');
+INSERT INTO k VALUES(9223372036854775806,0,1,'max minus one');
+INSERT INTO k(lo,hi,why) VALUES(0,1,'after max minus one');
+SELECT last_insert_rowid();
+SELECT id,rowid,typeof(id),lo,hi,why FROM k ORDER BY id;
+SELECT rowid,nodeno,a0 FROM k_rowid ORDER BY rowid;
+SELECT nodeno,rtreenode(1,data) FROM k_node;
+SELECT rtreecheck('k');

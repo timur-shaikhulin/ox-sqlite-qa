@@ -1,0 +1,155 @@
+-- FTS5 cursor: every rowid bound (=, <, <=, >, >=, BETWEEN) on a hit and between hits, both directions,
+-- order by rank, long doclists with doclist indexes, joins, best-index plans, extreme rowids.
+.nullvalue NULL
+CREATE TABLE seq(i INTEGER PRIMARY KEY);
+WITH RECURSIVE s(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM s WHERE i < 2999) INSERT INTO seq SELECT i FROM s;
+-- rowids are -4500, -4497, ... 4497; small pages give many leaves and doclist indexes
+CREATE VIRTUAL TABLE big USING fts5(a, b);
+INSERT INTO big(big, rank) VALUES('pgsz', 80);
+INSERT INTO big(big, rank) VALUES('automerge', 0);
+INSERT INTO big(rowid, a, b) SELECT i * 3 - 4500, 'all m' || (i % 7) || ' p' || (i % 2) || ' q' || (i % 3), CASE WHEN i IN (0, 1, 700, 1499, 1500, 1501, 2300, 2998, 2999) THEN 'rare all' WHEN i BETWEEN 1000 AND 1100 THEN 'mid' WHEN i % 500 = 0 THEN 'far far' ELSE 'n' || (i % 11) END FROM seq WHERE i < 2000 ORDER BY i;
+INSERT INTO big(rowid, a, b) SELECT i * 3 - 4500, 'all m' || (i % 7) || ' p' || (i % 2) || ' q' || (i % 3), CASE WHEN i IN (0, 1, 700, 1499, 1500, 1501, 2300, 2998, 2999) THEN 'rare all' WHEN i % 500 = 0 THEN 'far far' ELSE 'n' || (i % 11) END FROM seq WHERE i >= 2000 ORDER BY i;
+SELECT id >> 37 AS seg, (id >> 36) & 1 AS dlidx, (id >> 31) & 31 AS height, count(*), sum(length(block)), min(id & 2147483647), max(id & 2147483647) FROM big_data WHERE id > 1000 GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+SELECT hex(block) FROM big_data WHERE id = 10;
+CREATE TABLE q(id INTEGER PRIMARY KEY, m TEXT);
+INSERT INTO q(m) VALUES('all'), ('rare'), ('mid'), ('far'), ('m3'), ('n1*'), ('m*'), ('r* OR f*'), ('a : all'), ('b : all'), ('"far far"'), ('"all m3 p1"'), ('NEAR(m3 q1, 1)'), ('^mid'), ('all AND rare'), ('rare OR far'), ('m0 AND p0 AND q0'), ('p1 NOT m*'), ('p1 NOT (m1 OR m2)'), ('all NOT mid'), ('mid NOT all'), ('rare NOT far'), ('m1 AND (rare OR mid)'), ('(m1 AND rare) OR (m2 AND mid)'), ('nothing'), ('');
+CREATE TABLE b(v INTEGER PRIMARY KEY);
+INSERT INTO b VALUES(-9223372036854775807), (-4501), (-4500), (-4499), (-4497), (-3000), (-2400), (-1501), (-1500), (-1499), (-1200), (-1199), (-3), (-1), (0), (1), (2), (3), (4), (1499), (1500), (1501), (2400), (2999), (3000), (3001), (4493), (4494), (4495), (4497), (4498), (9223372036854775807);
+SELECT m, (SELECT count(*) || ':' || total(rowid) FROM big WHERE big MATCH m) FROM q ORDER BY id;
+-- the first rows from each bound on, for each query, each operator and both directions
+SELECT m, v, (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid >= v ORDER BY rowid LIMIT 4)) FROM q, b ORDER BY id, v;
+SELECT m, v, (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid > v ORDER BY rowid LIMIT 3)) FROM q, b ORDER BY id, v;
+SELECT m, v, (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid <= v ORDER BY rowid DESC LIMIT 4)) FROM q, b ORDER BY id, v;
+SELECT m, v, (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid < v ORDER BY rowid DESC LIMIT 3)) FROM q, b ORDER BY id, v;
+SELECT m, group_concat((SELECT ifnull(group_concat(rowid), '-') FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid = v ORDER BY rowid)), ' ' ORDER BY v) FROM q, b GROUP BY id ORDER BY id;
+SELECT m, group_concat((SELECT ifnull(group_concat(rowid), '-') FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid = v ORDER BY rowid DESC)), ' ' ORDER BY v) FROM q, b GROUP BY id ORDER BY id;
+SELECT m, group_concat((SELECT count(*) || ':' || total(rowid) FROM big WHERE big MATCH m AND rowid <= v), ' ' ORDER BY v) FROM q, b GROUP BY id ORDER BY id;
+SELECT m, group_concat((SELECT count(*) || ':' || total(rowid) FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid > v ORDER BY rowid DESC)), ' ' ORDER BY v) FROM q, b WHERE id NOT IN (1, 7, 9) GROUP BY id ORDER BY id;
+-- both ends given: empty, one-row, reversed and wide ranges
+CREATE TABLE r(id INTEGER PRIMARY KEY, lo INTEGER, hi INTEGER);
+INSERT INTO r(lo, hi) VALUES(-4500, -4500), (-4501, -4499), (-4499, -4498), (-1500, -1201), (-1499, -1200), (0, 0), (0, 3), (-3, 3), (1, 2), (3, 0), (1500, -1500), (4497, 4497), (4498, 5000), (-9223372036854775808, 9223372036854775807), (-9223372036854775808, -4498), (4494, 9223372036854775807);
+SELECT m, lo, hi, (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid BETWEEN lo AND hi ORDER BY rowid LIMIT 5)), (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE big MATCH m AND rowid BETWEEN lo AND hi ORDER BY rowid DESC LIMIT 5)), (SELECT count(*) FROM big WHERE big MATCH m AND rowid > lo AND rowid < hi) FROM q, r WHERE q.id IN (1, 2, 3, 4, 6, 8, 10, 12, 13, 16, 18, 24) ORDER BY q.id, r.id;
+-- a scan without a query, and lookups by rowid
+SELECT v, (SELECT group_concat(rowid || b) FROM (SELECT rowid, b FROM big WHERE rowid >= v ORDER BY rowid LIMIT 3)), (SELECT group_concat(rowid || b) FROM (SELECT rowid, b FROM big WHERE rowid > v ORDER BY rowid LIMIT 2)), (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE rowid <= v ORDER BY rowid DESC LIMIT 3)), (SELECT group_concat(rowid) FROM (SELECT rowid FROM big WHERE rowid < v ORDER BY rowid DESC LIMIT 2)), (SELECT a FROM big WHERE rowid = v) FROM b ORDER BY v;
+SELECT count(*), total(rowid) FROM big WHERE rowid BETWEEN -10 AND 10;
+SELECT rowid, a FROM big WHERE rowid IN (3, -3, 4, 4497, NULL, -4500) ORDER BY rowid;
+SELECT rowid, b FROM big WHERE big MATCH 'all' AND rowid IN (3, -3, 4, 4497, NULL, -4500) ORDER BY rowid DESC;
+SELECT rowid, rank IS NULL FROM big WHERE rowid IN (0, 3) ORDER BY rowid;
+SELECT rowid FROM big ORDER BY rowid DESC LIMIT 3 OFFSET 2997;
+SELECT rowid FROM big WHERE big MATCH 'mid' ORDER BY rowid DESC LIMIT 3 OFFSET 98;
+-- bounds which are not integers
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid >= 1.5;
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid <= 1499.5;
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid = 0.0;
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid >= '0';
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid >= 'abc';
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid < 'abc';
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid > NULL;
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid < x'00';
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid = 'abc';
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE rowid >= 'abc';
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid < 1e30;
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid > -1e30;
+SELECT count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'far' AND rowid >= -1500 AND rowid >= 0 AND rowid <= 4000 AND rowid <= 3000;
+-- the same bounds together with an order by rank, where the sorter runs an inner query
+SELECT v, (SELECT group_concat(x) FROM (SELECT round(rank, 6) AS x FROM big WHERE big MATCH 'rare OR far' AND rowid >= v ORDER BY rank)), (SELECT group_concat(x) FROM (SELECT round(rank, 6) AS x FROM big WHERE big MATCH 'rare OR far' AND rowid <= v ORDER BY rank DESC)) FROM b ORDER BY v;
+SELECT v, (SELECT group_concat(x) FROM (SELECT rowid || ':' || round(rank, 6) AS x FROM big WHERE big MATCH 'far OR mid' AND rowid = v ORDER BY rank)) FROM b ORDER BY v;
+SELECT rowid, round(rank, 6) FROM big WHERE big MATCH 'rare OR far' AND rowid > 0 ORDER BY rank, rowid;
+SELECT rowid, round(rank, 6) FROM big WHERE big MATCH 'rare OR far' AND rowid > 0 ORDER BY rank DESC, rowid DESC;
+SELECT round(rank, 6) FROM big WHERE big MATCH 'rare AND all' ORDER BY rank LIMIT 5;
+SELECT round(rank, 6) FROM big WHERE big MATCH 'nothing' ORDER BY rank;
+SELECT round(rank, 6) FROM big ORDER BY rank LIMIT 2;
+-- the plans: idxNum and idxStr as the best-index method gives them
+EXPLAIN QUERY PLAN SELECT * FROM big;
+EXPLAIN QUERY PLAN SELECT * FROM big ORDER BY rowid;
+EXPLAIN QUERY PLAN SELECT * FROM big ORDER BY rowid DESC;
+EXPLAIN QUERY PLAN SELECT * FROM big ORDER BY rank;
+EXPLAIN QUERY PLAN SELECT * FROM big ORDER BY a;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE rowid = 5;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE rowid = 5 AND rowid = 6 AND rowid > 3;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE rowid > 5;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE rowid < 5 AND rowid >= 1;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE rowid < 5 AND rowid <= 1 AND rowid > 0 AND rowid >= 2;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x';
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE a MATCH 'x' AND b MATCH 'y' AND big MATCH 'z';
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE a MATCH 'x' AND rowid = 7;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE rowid = 7 AND a MATCH 'x' AND rank MATCH 'bm25()';
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x' AND rank MATCH 'bm25()' AND rank MATCH 'bm25(1)' AND rowid <= 9 ORDER BY rank;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x' AND rank = 'bm25()' ORDER BY rank DESC;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x' ORDER BY rowid;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x' ORDER BY rowid DESC;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x' ORDER BY rank, rowid;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x' ORDER BY rowid, rank;
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big = 'x' AND a = 'y';
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE a = 'y' AND a LIKE '%y%' AND b GLOB '*y*';
+EXPLAIN QUERY PLAN SELECT * FROM big('x') WHERE rowid IN (1, 2, 3);
+EXPLAIN QUERY PLAN SELECT * FROM big WHERE big MATCH 'x' OR rowid = 3;
+-- the cost estimates choose the join order
+EXPLAIN QUERY PLAN SELECT * FROM seq, big WHERE big MATCH 'x' AND big.rowid = seq.i;
+EXPLAIN QUERY PLAN SELECT * FROM seq, big WHERE big.rowid = seq.i;
+EXPLAIN QUERY PLAN SELECT * FROM seq, big WHERE big.rowid > 5 AND big.rowid < 9 AND big.rowid = seq.i;
+EXPLAIN QUERY PLAN SELECT * FROM big AS x, big AS y WHERE x.a MATCH 'x' AND x.b MATCH 'y' AND y.a MATCH 'x' AND y.rowid = x.rowid;
+EXPLAIN QUERY PLAN SELECT * FROM big AS x, big AS y WHERE x.rowid = y.rowid AND y.rowid > 5;
+EXPLAIN QUERY PLAN SELECT * FROM big AS x, big AS y WHERE x.rowid = y.rowid AND y.big MATCH 'z';
+EXPLAIN QUERY PLAN SELECT * FROM big AS x, big AS y WHERE x.rowid = y.rowid AND y.a MATCH 'z' AND y.b MATCH 'z' AND x.big MATCH 'z';
+EXPLAIN QUERY PLAN SELECT * FROM big AS x, big AS y WHERE y.big MATCH x.a AND x.rowid = 4;
+EXPLAIN QUERY PLAN SELECT * FROM big AS x LEFT JOIN big AS y ON y.big MATCH x.a WHERE x.rowid = 4;
+SELECT x.rowid, y.rowid, y.a FROM big AS x, big AS y WHERE x.big MATCH 'rare' AND y.big MATCH 'far' AND y.rowid > x.rowid ORDER BY x.rowid, y.rowid;
+SELECT seq.i, big.b FROM seq JOIN big ON big.rowid = seq.i WHERE big MATCH 'm3 AND n5' ORDER BY seq.i DESC LIMIT 12;
+SELECT seq.i, (SELECT max(rowid) FROM big WHERE big MATCH 'm' || (seq.i % 9) AND rowid < seq.i) FROM seq WHERE i % 300 = 7 ORDER BY i;
+SELECT x.rowid, y.rowid FROM big AS x LEFT JOIN big AS y ON y.big MATCH 'far' AND y.rowid = x.rowid + 1500 WHERE x.big MATCH 'far' ORDER BY x.rowid;
+SELECT a, count(*), min(rowid), max(rowid) FROM big WHERE big MATCH 'mid' GROUP BY a ORDER BY a LIMIT 10;
+-- many small segments: the same rowid ranges through a merge of iterators
+CREATE VIRTUAL TABLE seg USING fts5(x, prefix = '1');
+INSERT INTO seg(seg, rank) VALUES('pgsz', 64);
+INSERT INTO seg(seg, rank) VALUES('automerge', 0);
+INSERT INTO seg(seg, rank) VALUES('crisismerge', 100);
+INSERT INTO seg(rowid, x) SELECT i * 9, 'c k' || (i % 4) || ' only' || (i / 50) FROM seq WHERE i < 120;
+INSERT INTO seg(rowid, x) SELECT i * 9 + 1, 'c k' || (i % 4) || ' second' FROM seq WHERE i < 90;
+INSERT INTO seg(rowid, x) SELECT i * 9 + 2, 'k' || (i % 4) || ' c c' FROM seq WHERE i BETWEEN 60 AND 200;
+INSERT INTO seg(rowid, x) SELECT i * 9 - 1000, 'c' FROM seq WHERE i < 20;
+INSERT INTO seg(rowid, x) SELECT i * 9 + 3, 'k2' FROM seq WHERE i < 200;
+DELETE FROM seg WHERE rowid % 27 = 0;
+UPDATE seg SET x = 'c changed k1' WHERE rowid % 45 = 1;
+DELETE FROM seg WHERE rowid BETWEEN 400 AND 460;
+INSERT INTO seg(rowid, x) VALUES(405, 'c back k0'), (27, 'c back k1'), (-1000, 'x') ON CONFLICT DO NOTHING;
+INSERT INTO seg(rowid, x) VALUES(405, 'c back k0');
+INSERT INTO seg(rowid, x) VALUES(27, 'c back k1');
+SELECT hex(block) FROM seg_data WHERE id = 10;
+CREATE TABLE b2(v INTEGER PRIMARY KEY);
+INSERT INTO b2 VALUES(-1001), (-1000), (-999), (-991), (-829), (-828), (0), (1), (9), (26), (27), (28), (45), (46), (399), (400), (405), (406), (460), (461), (541), (802), (803), (1071), (1072), (1794), (1795), (1802), (1803);
+CREATE TABLE q2(id INTEGER PRIMARY KEY, m TEXT);
+INSERT INTO q2(m) VALUES('c'), ('k0'), ('k1'), ('c*'), ('k*'), ('only1'), ('"c k1"'), ('"k1 c c"'), ('NEAR(c k2, 0)'), ('c NOT k*'), ('k2 NOT c'), ('back OR changed'), ('b* OR ch*'), ('c AND k0 AND only*'), ('sec* AND k3'), ('^k1'), ('second');
+SELECT m, (SELECT count(*) || ':' || total(rowid) FROM seg WHERE seg MATCH m) FROM q2 ORDER BY id;
+SELECT m, v, (SELECT group_concat(rowid) FROM (SELECT rowid FROM seg WHERE seg MATCH m AND rowid >= v ORDER BY rowid LIMIT 4)), (SELECT group_concat(rowid) FROM (SELECT rowid FROM seg WHERE seg MATCH m AND rowid <= v ORDER BY rowid DESC LIMIT 4)) FROM q2, b2 ORDER BY id, v;
+SELECT m, group_concat((SELECT count(*) || ':' || total(rowid) FROM seg WHERE seg MATCH m AND rowid > v), ' ' ORDER BY v), group_concat((SELECT count(*) || ':' || total(rowid) FROM (SELECT rowid FROM seg WHERE seg MATCH m AND rowid < v ORDER BY rowid DESC)), ' ' ORDER BY v) FROM q2, b2 GROUP BY id ORDER BY id;
+SELECT rowid, highlight(seg, 0, '<', '>') FROM seg WHERE seg MATCH 'c* NOT only*' AND rowid BETWEEN 0 AND 470 ORDER BY rowid DESC;
+INSERT INTO seg(seg) VALUES('optimize');
+SELECT hex(block) FROM seg_data WHERE id = 10;
+SELECT m, v, (SELECT group_concat(rowid) FROM (SELECT rowid FROM seg WHERE seg MATCH m AND rowid >= v ORDER BY rowid LIMIT 4)), (SELECT group_concat(rowid) FROM (SELECT rowid FROM seg WHERE seg MATCH m AND rowid <= v ORDER BY rowid DESC LIMIT 4)) FROM q2, b2 WHERE id IN (1, 3, 4, 7, 10, 12) ORDER BY id, v;
+-- extreme rowids: deltas up to nine-byte varints
+CREATE VIRTUAL TABLE ext USING fts5(x);
+INSERT INTO ext(rowid, x) VALUES(-9223372036854775808, 'e lo'), (-9223372036854775807, 'e'), (-4611686018427387904, 'e'), (-4294967296, 'e'), (-129, 'e'), (-128, 'e'), (-1, 'e'), (0, 'e zero'), (1, 'e'), (127, 'e'), (128, 'e'), (255, 'e'), (16383, 'e'), (16384, 'e'), (32767, 'e'), (2097151, 'e'), (2097152, 'e'), (268435455, 'e'), (268435456, 'e'), (2147483647, 'e'), (2147483648, 'e'), (34359738367, 'e'), (34359738368, 'e');
+INSERT INTO ext(rowid, x) VALUES(4398046511103, 'e'), (4398046511104, 'e'), (562949953421311, 'e'), (562949953421312, 'e'), (72057594037927935, 'e'), (72057594037927936, 'e'), (9223372036854775806, 'e'), (9223372036854775807, 'e hi');
+SELECT rowid, x FROM ext WHERE ext MATCH 'e' ORDER BY rowid;
+SELECT rowid, x FROM ext WHERE ext MATCH 'e' ORDER BY rowid DESC;
+SELECT rowid FROM ext WHERE ext MATCH 'e*' AND rowid > 9223372036854775806 ORDER BY rowid;
+SELECT rowid FROM ext WHERE ext MATCH 'e' AND rowid > 9223372036854775807 ORDER BY rowid;
+SELECT rowid FROM ext WHERE ext MATCH 'e' AND rowid >= 9223372036854775807 ORDER BY rowid DESC;
+SELECT rowid FROM ext WHERE ext MATCH 'e' AND rowid < -9223372036854775808 ORDER BY rowid;
+SELECT rowid FROM ext WHERE ext MATCH 'e' AND rowid <= -9223372036854775808 ORDER BY rowid;
+SELECT rowid FROM ext WHERE ext MATCH 'e' AND rowid < -9223372036854775807 ORDER BY rowid DESC;
+SELECT rowid FROM ext WHERE ext MATCH 'lo OR hi OR zero' ORDER BY rowid;
+SELECT rowid FROM ext WHERE ext MATCH 'e NOT (lo OR hi)' AND rowid BETWEEN -9223372036854775808 AND 0 ORDER BY rowid DESC;
+SELECT rowid FROM ext WHERE rowid > 9223372036854775807 ORDER BY rowid;
+SELECT rowid FROM ext WHERE rowid < -9223372036854775808 ORDER BY rowid DESC;
+SELECT hex(block) FROM ext_data ORDER BY id;
+-- reads through an iterator while the table is written
+CREATE TABLE log(n INTEGER PRIMARY KEY, r INTEGER);
+INSERT INTO log(r) SELECT rowid FROM big WHERE big MATCH 'rare' ORDER BY rowid DESC;
+INSERT INTO big(rowid, a, b) SELECT rowid + 1, 'copy', b FROM big WHERE big MATCH 'rare' ORDER BY rowid;
+UPDATE big SET b = 'rare again' WHERE big MATCH 'copy AND rare' AND rowid < 0;
+DELETE FROM big WHERE big MATCH 'a : copy' AND rowid > 0;
+SELECT rowid, a, b FROM big WHERE big MATCH 'copy OR again' ORDER BY rowid;
+SELECT group_concat(r) FROM (SELECT r FROM log ORDER BY n);
+INSERT INTO big(big) VALUES('integrity-check');
