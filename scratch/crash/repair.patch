@@ -1414,7 +1414,7 @@
 +}
 --- x/crates/ox-sqlite/src/crt/mod.rs
 +++ x/crates/ox-sqlite/src/crt/mod.rs
-@@ -4823,6 +4823,40 @@
+@@ -4823,6 +4823,41 @@
          assert_eq!(local(m, 0), (0, 0));
      }
  
@@ -1439,10 +1439,11 @@
 +            [1_768_435_200, 1_784_073_600, 1_775_314_799, 1_775_314_800, 1_791_041_399, 1_791_041_400].map(|t| z.at(t).offset)
 +        };
 +        let october = "00000a00010002000000000000000000";
-+        assert_eq!(offsets(said(0, october)), [39600, 37800, 39600, 37800, 37800, 39600]);
-+        // summer time switched off, or none
-+        assert_eq!(offsets(said(1, october)), [37800; 6]);
-+        assert_eq!(offsets(said(0, &"0".repeat(32))), [37800; 6]);
++        // (1 is what Windows has for a zone without a name)
++        for disabled in [0, 1] {
++            assert_eq!(offsets(said(disabled, october)), [39600, 37800, 39600, 37800, 37800, 39600]);
++            assert_eq!(offsets(said(disabled, &"0".repeat(32))), [37800; 6]);
++        }
 +        // to the west: New York's
 +        let of = "Bias REG_DWORD 0x12c\nDaylightBias REG_DWORD 0xffffffc4\n\
 +            StandardStart REG_BINARY 00000B00010002000000000000000000\nDaylightStart REG_BINARY 00000300020002000000000000000000";
@@ -1521,7 +1522,7 @@
  fn system_zone(m: &Core) -> Option<zone::Zone> {
 --- x/crates/ox-sqlite/src/crt/zone.rs
 +++ x/crates/ox-sqlite/src/crt/zone.rs
-@@ -292,6 +292,57 @@
+@@ -292,6 +292,59 @@
      }
  }
  
@@ -1542,7 +1543,8 @@
 +    fn number(&self, name: &str) -> Option<i32> {
 +        u32::from_str_radix(self.value(name)?.strip_prefix("0x")?, 16).ok().map(|n| n as i32)
 +    }
-+    /// Whether the clock is to be changed for summer time.
++    /// Whether the clock is to be changed for summer time, in a zone that has
++    /// a name. (Without one Windows says no here, also where it is changed.)
 +    pub fn summer(&self) -> bool {
 +        self.number("DynamicDaylightTimeDisabled").unwrap_or(0) == 0
 +    }
@@ -1560,7 +1562,8 @@
 +        (year == 0 && month != 0).then(|| format!("M{month}.{week}.{day}/{hour}:{minute}:{second}"))
 +    }
 +    /// The zone by its offsets and dates (`None`: it says none). The offsets
-+    /// are minutes to the west, as TZ counts them.
++    /// are minutes to the west, as TZ counts them. Summer time that is switched
++    /// off has no dates.
 +    pub fn zone(&self) -> Option<Zone> {
 +        let half = |name: &str| {
 +            let west = self.number("Bias")?.checked_add(self.number(name).unwrap_or(0))?;
@@ -1569,7 +1572,7 @@
 +            Some(format!("<{east}{h:02}{m:02}>{west}{h}:{m}"))
 +        };
 +        let mut rule = half("StandardBias")?;
-+        if let (true, Some(start), Some(end)) = (self.summer(), self.date("DaylightStart"), self.date("StandardStart")) {
++        if let (Some(start), Some(end)) = (self.date("DaylightStart"), self.date("StandardStart")) {
 +            rule = format!("{rule}{},{start},{end}", half("DaylightBias")?);
 +        }
 +        Some(Zone::rule(rule.as_bytes(), || None))
