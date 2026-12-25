@@ -1968,7 +1968,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let store = Arc::new(Mutex::new(MemStore::default()));
             store.lock().unwrap().rows.insert(1, RowData { a: 10, b: "ten".into() });
             store.lock().unwrap().rows.insert(2, RowData { a: 20, b: "twenty".into() });
-            let mut m = mem_module(Arc::default(), store.clone(), MemOpts::default(), None);
+            let mut m = mem_module(log.clone(), store.clone(), MemOpts::default(), None);
             m.xBestIndex = Some(Arc::new(|l: &mut Library, _vt, info: Option<Handle<sqlite3_index_info>>| {
                 let info = info.unwrap();
                 let (n, cons, usage) = {
@@ -2068,7 +2068,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             let log = Arc::new(Mutex::new(Vec::new()));
             let store = Arc::new(Mutex::new(MemStore::default()));
             let cursors_h: Arc<Mutex<HashMap<Handle<sqlite3_vtab_cursor>, (Vec<(i64, RowData)>, usize)>>> = Default::default();
-            let mut m = mem_module(Arc::default(), store.clone(), MemOpts::default(), None);
+            let mut m = mem_module(log.clone(), store.clone(), MemOpts::default(), None);
             m.xCreate = Some(Arc::new(|l: &mut Library, db: Option<Handle<sqlite3>>, _a, vt: &mut Option<Handle<sqlite3_vtab>>, _e| {
                 l.sqlite3_declare_vtab(db.unwrap(), c"CREATE TABLE x(a INT, h INT HIDDEN, b TEXT)").unwrap();
                 *vt = l.alloc_record::<sqlite3_vtab>();
