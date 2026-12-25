@@ -1,3 +1,4 @@
+use crate::c_ext::*;
 use crate::util::*;
 use libsqlite3_sys::*;
 use std::collections::{BTreeMap, HashMap};
@@ -715,7 +716,7 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                     c"b0".as_ptr(), c"false".as_ptr(),
                     c"n".as_ptr(), c"-1234567890123".as_ptr(),
                 ];
-                let f = sqlite3_create_filename(c"/tmp/x.db".as_ptr(), c"/tmp/x.db-journal".as_ptr(), c"/tmp/x.db-wal".as_ptr(), 4, params.as_ptr());
+                let f = sqlite3_create_filename(c"/tmp/x.db".as_ptr(), c"/tmp/x.db-journal".as_ptr(), c"/tmp/x.db-wal".as_ptr(), 4, params.as_ptr() as *mut *const c_char);
                 let dbn = cstr_opt(sqlite3_filename_database(f)).unwrap_or_default();
                 let jrn = cstr_opt(sqlite3_filename_journal(f)).unwrap_or_default();
                 let wal = cstr_opt(sqlite3_filename_wal(f)).unwrap_or_default();

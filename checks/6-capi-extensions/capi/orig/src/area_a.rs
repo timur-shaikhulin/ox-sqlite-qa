@@ -1,3 +1,4 @@
+use crate::c_ext::*;
 use crate::util::*;
 use libsqlite3_sys::*;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -422,11 +423,12 @@ unsafe extern "C" fn aux_inspect(
         }
         10 => {
             // xColumnLocale
+            let x3 = &*(x as *const Fts5ExtensionApi).cast::<Fts5ExtensionApiV3>();
             let mut parts = Vec::new();
             for c in [0, 1] {
                 let mut p: *const c_char = null_mut();
                 let mut n: c_int = -1;
-                let rc = x.xColumnLocale.unwrap()(f, c, &mut p, &mut n);
+                let rc = x3.xColumnLocale.unwrap()(f, c, &mut p, &mut n);
                 let s = if p.is_null() {
                     "NULL".to_string()
                 } else {
@@ -438,10 +440,11 @@ unsafe extern "C" fn aux_inspect(
         }
         11 => {
             // xTokenize_v2
+            let x3 = &*(x as *const Fts5ExtensionApi).cast::<Fts5ExtensionApiV3>();
             let mut out = Vec::<String>::new();
             let txt = b"Hello World";
             let loc = b"fr_FR";
-            let rc = x.xTokenize_v2.unwrap()(
+            let rc = x3.xTokenize_v2.unwrap()(
                 f,
                 txt.as_ptr().cast(),
                 txt.len() as c_int,
@@ -651,13 +654,14 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 return Some(format!("{after_drop}||{after_close}"));
             }
             "fts5_tok_v2_basic" => {
+                let api2 = &*(api as *const fts5_api).cast::<Fts5ApiV2>();
                 let tv2 = fts5_tokenizer_v2 {
                     iVersion: 2,
                     xCreate: Some(tok_create),
                     xDelete: Some(tok_delete),
                     xTokenize: Some(tok_tokenize_v2),
                 };
-                let rc = (*api).xCreateTokenizer_v2.unwrap()(
+                let rc = api2.xCreateTokenizer_v2.unwrap()(
                     api,
                     c"tv2".as_ptr(),
                     (0usize) as *mut c_void,
@@ -666,7 +670,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 );
                 let mut found_ptr: *mut fts5_tokenizer_v2 = null_mut();
                 let mut found_ud: *mut c_void = null_mut();
-                let frc = (*api).xFindTokenizer_v2.unwrap()(
+                let frc = api2.xFindTokenizer_v2.unwrap()(
                     api,
                     c"tv2".as_ptr(),
                     &mut found_ud,
@@ -679,6 +683,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 format!("rc={rc};frc={frc};fver={fver};r={r};log={}", log_take())
             }
             "fts5_tok_v2_bad_version" => {
+                let api2 = &*(api as *const fts5_api).cast::<Fts5ApiV2>();
                 let mut res = Vec::new();
                 for ver in [1, 3, 0, -1] {
                     let tv2 = fts5_tokenizer_v2 {
@@ -687,7 +692,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                         xDelete: Some(tok_delete),
                         xTokenize: Some(tok_tokenize_v2),
                     };
-                    let rc = (*api).xCreateTokenizer_v2.unwrap()(
+                    let rc = api2.xCreateTokenizer_v2.unwrap()(
                         api,
                         c"badv2".as_ptr(),
                         null_mut(),
@@ -780,13 +785,14 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                 fmt_rows(query_strs(db, "SELECT inspect(t, 10) FROM t WHERE t MATCH 'bonjour'"))
             }
             "fts5_aux_xtokenize_v2" => {
+                let api2 = &*(api as *const fts5_api).cast::<Fts5ApiV2>();
                 let tv2 = fts5_tokenizer_v2 {
                     iVersion: 2,
                     xCreate: Some(tok_create),
                     xDelete: Some(tok_delete),
                     xTokenize: Some(tok_tokenize_v2),
                 };
-                (*api).xCreateTokenizer_v2.unwrap()(
+                api2.xCreateTokenizer_v2.unwrap()(
                     api,
                     c"tv2".as_ptr(),
                     null_mut(),

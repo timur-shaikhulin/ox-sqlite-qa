@@ -413,8 +413,9 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
                 FunctionFlags::SQLITE_UTF16,
                 None,
                 Some(Box::new(|l: &mut Library, ctx: Option<Handle<sqlite3_context>>, args: &[Handle<sqlite3_value>]| {
+                    let arg = l.sqlite3_value_int64(args[0]);
                     let s = l.sqlite3_aggregate_context(ctx.unwrap(), 8).unwrap();
-                    let v = i64::from_le_bytes(s[..8].try_into().unwrap()) + l.sqlite3_value_int64(args[0]);
+                    let v = i64::from_le_bytes(s[..8].try_into().unwrap()) + arg;
                     s[..8].copy_from_slice(&v.to_le_bytes());
                 })),
                 Some(Box::new(|l: &mut Library, ctx: Option<Handle<sqlite3_context>>| {

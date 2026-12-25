@@ -56,8 +56,9 @@ fn fn_sub_pass(l: &mut Library, ctx: Option<Handle<sqlite3_context>>, args: &[Ha
 }
 
 fn agg_sub_step(l: &mut Library, ctx: Option<Handle<sqlite3_context>>, args: &[Handle<sqlite3_value>]) {
+    let arg = l.sqlite3_value_int64(args[0]);
     let s = l.sqlite3_aggregate_context(ctx.unwrap(), 8).unwrap();
-    let v = i64::from_le_bytes(s[..8].try_into().unwrap()) + l.sqlite3_value_int64(args[0]);
+    let v = i64::from_le_bytes(s[..8].try_into().unwrap()) + arg;
     s[..8].copy_from_slice(&v.to_le_bytes());
 }
 fn agg_sub_final(l: &mut Library, ctx: Option<Handle<sqlite3_context>>) {
@@ -73,8 +74,9 @@ fn win_sub_val(l: &mut Library, ctx: Option<Handle<sqlite3_context>>) {
     l.sqlite3_result_subtype(ctx, 88);
 }
 fn win_sub_inv(l: &mut Library, ctx: Option<Handle<sqlite3_context>>, args: &[Handle<sqlite3_value>]) {
+    let arg = l.sqlite3_value_int64(args[0]);
     let s = l.sqlite3_aggregate_context(ctx.unwrap(), 8).unwrap();
-    let v = i64::from_le_bytes(s[..8].try_into().unwrap()) - l.sqlite3_value_int64(args[0]);
+    let v = i64::from_le_bytes(s[..8].try_into().unwrap()) - arg;
     s[..8].copy_from_slice(&v.to_le_bytes());
 }
 

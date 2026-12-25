@@ -1,3 +1,4 @@
+use crate::c_ext::*;
 use crate::util::*;
 use libsqlite3_sys::*;
 use std::collections::BTreeMap;

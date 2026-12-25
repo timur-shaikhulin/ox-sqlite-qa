@@ -1,3 +1,4 @@
+use crate::c_ext::*;
 use crate::util::*;
 use libsqlite3_sys::*;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};

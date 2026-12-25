@@ -452,7 +452,8 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             exec_ok(&mut l, db, "CREATE TABLE t(a)");
             l.sqlite3_close(db).unwrap();
             l.sqlite3_vfs_unregister(vfs).unwrap();
-            st.lock().unwrap().uri_log.join(";")
+            let out = st.lock().unwrap().uri_log.join(";");
+            out
         }
         "vfs_unregister_while_in_use" => {
             let st: VSt = Default::default();

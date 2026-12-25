@@ -2,6 +2,7 @@ mod area_a;
 mod area_b;
 mod area_c;
 mod area_d;
+mod c_ext;
 mod util;
 
 use std::path::Path;
