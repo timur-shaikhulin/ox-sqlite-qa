@@ -2,7 +2,7 @@
 use rusqlite::{Connection, Error, Result};
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -41,6 +41,23 @@ pub fn integrity(c: &Connection) -> String {
 
 pub fn beside(db: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(format!("{}{suffix}", db.display()))
+}
+
+pub fn exists_any(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok()
+}
+
+pub fn fill_table(db: &Path, tag: &str, n: i64) -> Result<()> {
+    let c = Connection::open(db)?;
+    c.execute_batch(&format!(
+        "DROP TABLE IF EXISTS t;
+         CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT, b BLOB);
+         BEGIN;
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<={n})
+         INSERT INTO t SELECT i, '{tag}', zeroblob(900) FROM n;
+         COMMIT;"
+    ))?;
+    Ok(())
 }
 
 pub fn list_files(dir: &Path) -> String {

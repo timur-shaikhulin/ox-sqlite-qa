@@ -142,7 +142,7 @@ fn leak_detach_all_modes(dir: &Path) {
     for mode in ["DELETE", "TRUNCATE", "PERSIST", "WAL"] {
         empty(dir);
         let main_db = dir.join("m.db");
-        let aux_db = dir.join("aux.db");
+        let aux_db = dir.join("b_aux.db");
         let away = dir.join("away.db");
         let c = Connection::open(&main_db).unwrap();
         c.execute("ATTACH ?1 AS aux", [aux_db.to_str().unwrap()]).unwrap();
@@ -293,7 +293,7 @@ fn two_conn_same_proc_modes(dir: &Path) {
         let i2_busy = sql(&c2, "INSERT INTO t VALUES (3)");
         let cm1 = sql(&c1, "COMMIT");
         let i2_ok = sql(&c2, "INSERT INTO t VALUES (4)");
-        let rb = sql(&c2, "BEGIN IMMEDIATE; INSERT INTO t VALUES (5); ROLLBACK");
+        let rb = did(c2.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES (5); ROLLBACK"));
         let ck = if mode == "WAL" { sql(&c1, "PRAGMA wal_checkpoint(TRUNCATE)") } else { "na".into() };
         let cnt = sql(&c2, "SELECT group_concat(x) FROM t");
         println!("{mode}: b1={b1} i1={i1} i2b={i2_busy} cm1={cm1} i2ok={i2_ok} rb={rb} ck={ck} cnt={cnt}");
@@ -459,7 +459,7 @@ fn paths_attach_variants(dir: &Path) {
     ];
     for (label, p) in attaches {
         let ar = did(c.execute("ATTACH ?1 AS ax", [&p]));
-        let cr = sql(&c, "CREATE TABLE ax.u(x); INSERT INTO ax.u VALUES (1)");
+        let cr = did(c.execute_batch("CREATE TABLE ax.u(x); INSERT INTO ax.u VALUES (1)"));
         report_conn(label, &c);
         let dr = sql(&c, "DETACH ax");
         println!("{label}_ops: att={ar} cr={cr} det={dr}");
@@ -477,7 +477,7 @@ fn paths_drive_and_root_relative(dir: &Path) {
     ] {
         let open_r = match Connection::open(&p) {
             Ok(c2) => {
-                let w = sql(&c2, "CREATE TABLE IF NOT EXISTS t(x); INSERT INTO t VALUES (1);");
+                let w = did(c2.execute_batch("CREATE TABLE IF NOT EXISTS t(x); INSERT INTO t VALUES (1);"));
                 report_conn(&format!("{label}_open"), &c2);
                 w
             }
@@ -500,7 +500,7 @@ fn paths_unicode_and_long(dir: &Path) {
     report_conn("unicode", &c);
     drop(c);
 
-    // ~245-char ASCII path
+    // ~245-char ASCII path AND >260-char extended \\?\ path
     let mut long_dir = dir.to_path_buf();
     for _ in 0..3 {
         long_dir = long_dir.join("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
@@ -509,13 +509,25 @@ fn paths_unicode_and_long(dir: &Path) {
     let lfile = long_dir.join("b.db");
     let r = match Connection::open(&lfile) {
         Ok(c2) => {
-            let w = sql(&c2, "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (1);");
+            let w = did(c2.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (1);"));
             report_conn("long245", &c2);
             w
         }
         Err(e) => why(e),
     };
-    println!("long_w={r}");
+    let ext_long_dir = long_dir.join("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    fs::create_dir_all(format!(r"\\?\{}", ext_long_dir.display())).unwrap();
+    let ext_long_file = format!(r"\\?\{}\c.db", ext_long_dir.display());
+    let r_ext = match Connection::open(&ext_long_file) {
+        Ok(c3) => {
+            let w = did(c3.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (1);"));
+            report_conn("long_ext290", &c3);
+            w
+        }
+        Err(e) => why(e),
+    };
+    println!("long_w={r} ext_long_w={r_ext}");
+    let _ = fs::remove_dir_all(format!(r"\\?\{}", dir.display()));
 }
 
 fn paths_cwd_differs_from_db(dir: &Path) {
@@ -525,13 +537,12 @@ fn paths_cwd_differs_from_db(dir: &Path) {
     let b = dir.join("b.db");
     let c = Connection::open(&a).unwrap();
     c.execute("ATTACH ?1 AS b", [b.to_str().unwrap()]).unwrap();
-    let r1 = sql(
-        &c,
+    let r1 = did(c.execute_batch(
         "PRAGMA main.journal_mode=WAL; PRAGMA b.journal_mode=WAL;
          CREATE TABLE main.t(x); CREATE TABLE b.u(x);
          BEGIN; INSERT INTO main.t VALUES (1); INSERT INTO b.u VALUES (2); COMMIT;",
-    );
-    let r2 = sql(&c, "PRAGMA main.journal_mode=DELETE; PRAGMA b.journal_mode=DELETE; VACUUM;");
+    ));
+    let r2 = did(c.execute_batch("PRAGMA main.journal_mode=DELETE; PRAGMA b.journal_mode=DELETE; VACUUM;"));
     report_conn("cwd_win", &c);
     std::env::set_current_dir("C:\\").unwrap();
     println!("r1={r1} r2={r2}");
@@ -563,10 +574,10 @@ fn readonly_attr_and_temp_store_file(dir: &Path) {
              INSERT INTO t SELECT i, hex(zeroblob(400)) FROM n;",
         )
         .unwrap();
+        c.execute_batch("PRAGMA temp_store=FILE; PRAGMA cache_size=5;").unwrap();
         let s = sql(
             &c,
-            "PRAGMA temp_store=FILE; PRAGMA cache_size=5;
-             SELECT count(*), min(length(v)) FROM (SELECT * FROM t ORDER BY v DESC, id DESC);",
+            "SELECT count(*), min(length(v)) FROM (SELECT * FROM t ORDER BY v DESC, id DESC);",
         );
         println!("sort={s}");
     }

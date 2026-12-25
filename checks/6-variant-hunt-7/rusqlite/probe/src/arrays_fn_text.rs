@@ -1,7 +1,8 @@
 use crate::util::{full, memory, val};
+use rusqlite::blob::ZeroBlob;
 use rusqlite::functions::FunctionFlags;
-use rusqlite::types::{ToSqlOutput, Value, ValueRef};
-use rusqlite::{params, Connection, Result};
+use rusqlite::types::{Value, ValueRef};
+use rusqlite::{params, Result};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -207,26 +208,41 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             c.create_scalar_function("ret_val", 1, FunctionFlags::SQLITE_UTF8, |x| {
                 let k: i64 = x.get(0)?;
                 Ok(match k {
-                    0 => ToSqlOutput::Borrowed(ValueRef::Text(b"")),
-                    1 => ToSqlOutput::Borrowed(ValueRef::Text(b"a\0b")),
-                    2 => ToSqlOutput::Borrowed(ValueRef::Blob(b"")),
-                    3 => ToSqlOutput::ZeroBlob(0),
-                    4 => ToSqlOutput::ZeroBlob(5),
-                    _ => ToSqlOutput::Owned(Value::Text("\0".into())),
+                    0 => Value::Text(String::new()),
+                    1 => Value::Text("a\0b".into()),
+                    2 => Value::Blob(Vec::new()),
+                    3 => Value::Text("\0".into()),
+                    _ => Value::Blob(vec![0, 1, 2]),
                 })
             })?;
+            c.create_scalar_function("ret_zb", 1, FunctionFlags::SQLITE_UTF8, |x| {
+                let k: i64 = x.get(0)?;
+                Ok(ZeroBlob(if k == 0 { 0 } else { 5 }))
+            })?;
             let mut parts = Vec::new();
-            for k in 0..=5 {
-                let s = c.query_row("SELECT typeof(ret_val(?1)), length(ret_val(?1)), hex(CAST(ret_val(?1) AS BLOB)), ret_val(?1)", params![k], |r| {
-                    Ok(format!(
-                        "{}:{}:{}:{}",
-                        r.get::<_, String>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, String>(2)?,
-                        fmt_raw(r.get_ref(3)?)
-                    ))
-                })?;
+            for k in 0..=4 {
+                let s = c.query_row(
+                    "SELECT typeof(ret_val(?1)), length(ret_val(?1)), hex(CAST(ret_val(?1) AS BLOB)), ret_val(?1)",
+                    params![k],
+                    |r| {
+                        Ok(format!(
+                            "{}:{}:{}:{}",
+                            r.get::<_, String>(0)?,
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, String>(2)?,
+                            fmt_raw(r.get_ref(3)?)
+                        ))
+                    },
+                )?;
                 parts.push(format!("{k}=[{s}]"));
+            }
+            for k in 0..=1 {
+                let s = c.query_row(
+                    "SELECT typeof(ret_zb(?1)), length(ret_zb(?1))",
+                    params![k],
+                    |r| Ok(format!("{}:{}", r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+                )?;
+                parts.push(format!("zb{k}=[{s}]"));
             }
             parts.join(" ; ")
         }

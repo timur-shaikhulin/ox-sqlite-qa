@@ -36,6 +36,7 @@ pub const CASES: &[&str] = &[
     "fld_proc_locks_32kb_churn",
     "fld_emfile_0page_commit_and_access",
     "brl_emfile_0page_commit_and_access",
+    "fld_open_dir_cantopen",
 ];
 
 pub fn run_child(role: &str, args: &[&str]) -> Option<()> {
@@ -201,7 +202,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             }
             let c = Connection::open(&main_db)?;
             let att_uri = format!("file:{}?vfs=unix-excl&mode=ro", snap.display());
-            let ar = say_ok(c.execute("ATTACH ?1 AS a", [&att_uri]));
+            let ar = say_ok(c.execute("ATTACH ?1 AS a", [&att_uri]).map(|_| ()));
             let qr = say(int(&c, "SELECT (SELECT sum(x) FROM m) + (SELECT count(*) FROM a.t)"));
             let dr = say_ok(c.execute_batch("DETACH a"));
             drop(c);
@@ -446,6 +447,19 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             restore_fd_limit(old);
             let _ = fs::File::open("/dev/null").map(|f| f.as_raw_fd());
             format!("ex={r_ex} new={r_new}")
+        }
+        "fld_open_dir_cantopen" => {
+            let sub = dir.join("subdir");
+            fs::create_dir_all(&sub).unwrap();
+            let r_rw = match Connection::open(&sub) {
+                Ok(_) => "ok".into(),
+                Err(e) => err_code(&e),
+            };
+            let r_ro = match Connection::open_with_flags(&sub, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+                Ok(_) => "ok".into(),
+                Err(e) => err_code(&e),
+            };
+            format!("rw={r_rw} ro={r_ro}")
         }
         _ => return Ok(None),
     };
