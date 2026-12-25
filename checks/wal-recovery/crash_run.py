@@ -74,14 +74,20 @@ def read(binary, sql, folder):
     return b"rc=%d\n--- out\n%s--- err\n%s" % (p.returncode, p.stdout, p.stderr)
 
 
+# What ox-sqlite's document (docs/ox-rusqlite.md, "Other SQLite programs on Linux") tells who
+# wants to use a killed program's file with another SQLite program, word for word. Since
+# 0.2.27 a folder with the crate's own journal in it is in the place of the journal.
+DOCUMENTED = """
+rmdir app.db-journal
+mv app.db-journal/* app.db-hot && rm -d app.db-journal && mv app.db-hot app.db-journal
+rmdir "$(readlink app.db-journal)" && rm app.db-journal
+"""
+
+
 def as_documented(folder):
-    """What ox-sqlite's documents tell who wants to use a killed program's files with another
-    SQLite program: the crate's own journal gets the journal's name, else the link is deleted."""
-    for link in [p for p in folder.glob("*-journal") if p.is_symlink()]:
-        link.unlink()
-        own = link.with_name(link.name + "-ox")
-        if own.exists():
-            own.rename(link)
+    """Each of the three does nothing where it does not fit, so their exit codes say nothing."""
+    subprocess.run(["sh", "-c", DOCUMENTED.replace("app.db", "test.db")], cwd=folder,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def one(shells, writer, reader, sql, after):
@@ -89,8 +95,7 @@ def one(shells, writer, reader, sql, after):
         first, second = pathlib.Path(tmp) / "w", pathlib.Path(tmp) / "r"
         first.mkdir()
         werr = write(shells[writer], sql, first)
-        # (links as links: since 0.2.23 ox-sqlite keeps other programs from a
-        # database by one in the place of its journal, which leads to a folder)
+        # (links as links: a kill can leave one in the place of the journal)
         shutil.copytree(first, second, symlinks=True)
         if reader != "ox":
             as_documented(second)
@@ -126,7 +131,8 @@ def main(argv):
     for r in rows:
         if r[0] != "SAME":
             print("\t".join(r))
+    return 1 if any(r[0] != "SAME" for r in rows) else 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))
