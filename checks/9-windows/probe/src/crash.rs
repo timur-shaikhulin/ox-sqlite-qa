@@ -38,7 +38,7 @@ fn big(dir: &Path, mode: &str, writer: &str, reader: &str) {
         let mut lines = vec![format!("left by the kill: {}", list(dir))];
         for exe in [reader, writer] {
             let mut o = Other::start(exe, &file);
-            o.must("timeout 5000");
+            o.ask("timeout 5000");
             let what = if exe == reader && lines.len() == 1 { "opened after it" } else { "then by the writer" };
             lines.push(format!("{what}: {}, {}", o.ask("SELECT count(*), sum(v), sum(length(b)) FROM t"), o.ask("PRAGMA integrity_check")));
             lines.push(format!("  writes: {}", o.ask("UPDATE t SET v = v + 1 WHERE i = 1")));
@@ -61,7 +61,7 @@ fn has(dir: &Path, part: &str) -> bool {
 fn state(exe: &str, dir: &Path) -> String {
     let read = |name: &str| {
         let mut o = Other::start(exe, &dir.join(format!("{name}.db")));
-        o.must("timeout 5000");
+        o.ask("timeout 5000");
         let v = o.ask("SELECT group_concat(DISTINCT v) FROM t");
         let ok = o.ask("PRAGMA integrity_check");
         o.end();

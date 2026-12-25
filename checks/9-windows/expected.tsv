@@ -3,7 +3,13 @@ memory_value_file	177	fixed	in 0.2.25	-
 memory_rows	177	fixed	in 0.2.25	-
 memory_cache	177	fixed	in 0.2.25	-
 memory_index	177	fixed	in 0.2.25	-
-memory_vacuum	177	open	with temp_store=memory	out of memory
+memory_vacuum	177	fixed	works on this runner; the issue is still open since it failed under Wine	-
+memory_value_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$|^rows: 1\|40000000$
+memory_value_file_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$|^rows: 1\|40000000$
+memory_rows_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$|^rows: 200000\|100000000$
+memory_cache_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$
+memory_index_beside_7	177	accepted	documented (README): a call cannot use more memory than is left when it starts; the retry has to work	first: error 7 \(out of memory\)$
+memory_vacuum_beside_7	177	open	VACUUM with temp_store=memory runs out of memory	^VACUUM of 90 MB, (first|again): error 7 \(out of memory\)$
 attached_during.ox-c	180	open	the super-journal's name begins with /C:/, which Windows refuses	^WRONG in some files: error 3338 \(disk I/O error\); after the writer has opened them: right$
 attached_during.c-ox	180	fixed	never differed on a real Windows	-
 attached_during.ox-ox	180	fixed	never differed on a real Windows	-
@@ -29,3 +35,16 @@ zone_own_europe	185	open	a zone without a name	UTC: error 1 \(local time unavail
 zone_own_eastern	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
 zone_own_lord_howe	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
 zone_own_nepal	185	open	a zone without a name	UTC: error 1 \(local time unavailable\)$
+wait_for_close.ox-c	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	open: error 266 \(disk I/O error\)
+read_and_write	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)
+read_and_write.ox-c	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	open: error 266 \(disk I/O error\)
+read_and_write.c-ox	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)
+busy	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)
+busy.ox-c	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	open: error 266 \(disk I/O error\)|^it waited: no$
+busy.c-ox	-	accepted	documented (docs/ox-rusqlite.md): one process at a time uses a file	error 5 \(database is locked\)|^it waited: no$|^b writes: ok$|^a commits and stays: error 1 \(cannot commit - no transaction is active\)$
+copy	-	accepted	documented (docs/ox-rusqlite.md): a file in use cannot be copied	^copy: error 33$
+busy.unix-unix	-	accepted	vfs=unix locks the whole file, so nobody reads beside a writer	^b reads beside it: error 5 \(database is locked\)$
+read_and_write.unix-unix	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error 5 \(database is locked\)
+read_and_write.shared-shared	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error (5|261) \(database is locked\)
+read_and_write.shared-c	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error (5|261) \(database is locked\)
+read_and_write.c-shared	-	accepted	documented (docs/ox-rusqlite.md): a file in WAL mode is never shared by processes	error (5|261) \(database is locked\)

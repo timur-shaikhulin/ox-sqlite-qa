@@ -155,6 +155,7 @@ compare() { # CASE
   case $state in
     open|accepted)
       if [ -n "$new" ] && ! grep -qvE -- "$known" <<<"$new"; then result="DIFF, known ($state)"
+        [ "$state" = open ] || result="DIFF, accepted: $reason"
       else bad=1 result="DIFF, but not the known one"; fi ;;
     fixed) bad=1 result="DIFF, IS BACK: #$issue $case" ;;
     *) bad=1 result="DIFF, NEW" ;;
@@ -162,7 +163,7 @@ compare() { # CASE
 }
 
 short() { # FILE OTHER: the first lines of FILE that OTHER does not have
-  diff "$1" "$2" | sed -n 's/^< *//p' | sed 's/|/\\|/g' | cut -c1-110 | head -n 2 | awk '{printf "%s%s", NR > 1 ? " / " : "", $0}'
+  diff "$1" "$2" | sed -n 's/^< *//p' | sed 's/|/\\|/g' | cut -c1-110 | head -n 2 | awk '{printf "%s%s", (NR > 1 ? " / " : ""), $0}'
 }
 
 failed=0
@@ -186,7 +187,7 @@ for case in $cases; do
   fi
   [ -z "$bad" ] || failed=1
   c="c.${case%%.*}" o="ox.$case"
-  echo "=== $case, ${issue:--}: $result ($((SECONDS - start)) s)${reason:+. $reason}"
+  echo "=== $case, ${issue:--}: $result ($((SECONDS - start)) s)$([ "$state" = open ] && echo ". $reason")"
   if cmp -s "$c" "$o"; then
     echo "--- both"; cat "$c"
   else
