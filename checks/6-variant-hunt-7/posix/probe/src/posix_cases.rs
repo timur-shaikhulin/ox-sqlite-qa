@@ -285,7 +285,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let main_db = dir.join("zm.db");
             let aux_db = dir.join("za.db");
             Connection::open(&main_db)?.execute_batch("CREATE TABLE m(x INT); INSERT INTO m VALUES (1);")?;
-            let c = open_uri(&format!("file:{}?vfs=unix", main_db.display()), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            let c = open_uri(&format!("file:{}?vfs=unix", main_db.display()), OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
             c.execute("ATTACH ?1 AS aux", [&format!("file:{}?vfs=unix", aux_db.display())])?;
             // aux_db has 0 pages while main_db has pages
             let sh = shell(&aux_db, "CREATE TABLE t_ext(x INT); INSERT INTO t_ext VALUES (5);");
@@ -299,7 +299,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let aux_db = dir.join("ba.db");
             Connection::open(&main_db)?.execute_batch("CREATE TABLE m(x INT); INSERT INTO m VALUES (1);")?;
             Connection::open(&aux_db)?.execute_batch("CREATE TABLE a0(x INT); INSERT INTO a0 VALUES (10);")?;
-            let c = open_uri(&format!("file:{}?vfs=unix", main_db.display()), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            let c = open_uri(&format!("file:{}?vfs=unix", main_db.display()), OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
             c.execute("ATTACH ?1 AS aux", [&format!("file:{}?vfs=unix", aux_db.display())])?;
             let sh = shell(&aux_db, "CREATE TABLE t_ext(x INT); INSERT INTO t_ext VALUES (5);");
             let wr = say_ok(c.execute_batch("BEGIN; INSERT INTO main.m VALUES (2); CREATE TABLE aux.t_mine(x INT); INSERT INTO aux.t_mine VALUES (6); COMMIT;"));
