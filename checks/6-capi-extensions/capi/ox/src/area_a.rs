@@ -757,7 +757,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
             format!("{r1}||{r2}")
         }
         "fts5_tok_colocated_offset_and_prefix" => {
-            assert_eq!(reg_tok(&mut l, api, c"t2", 2), SQLITE_OK);
+            assert_eq!(l.fts5_api_xCreateTokenizer(api, api, c"t2", make_tokenizer(2)), SQLITE_OK);
             exec_ok(&mut l, db, "CREATE VIRTUAL TABLE t USING fts5(x, tokenize='t2')");
             exec_ok(&mut l, db, "INSERT INTO t VALUES ('big house'), ('tiny room')");
             fmt_rows(query_strs(&mut l, db, "SELECT rowid, highlight(t, 0, '[', ']'), snippet(t, 0, '<', '>', '...', 5), offsets(t) FROM t WHERE t MATCH 'lar*'"))

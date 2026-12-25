@@ -909,12 +909,12 @@ pub fn run(case: &str, dir: &Path) -> Option<String> {
             }
             "vfs_deterministic_time_and_random" => {
                 let mut vfs = make_vfs(c"memqa");
-                sqlite3_vfs_register(&mut vfs, 0);
+                sqlite3_vfs_register(&mut *vfs, 0);
                 let mut db = null_mut();
                 sqlite3_open_v2(c"dt.db".as_ptr(), &mut db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, c"memqa".as_ptr());
                 let r = fmt_rows(query_strs(db, "SELECT unixepoch('now'), datetime('now'), hex(randomblob(8)), random()"));
                 sqlite3_close(db);
-                sqlite3_vfs_unregister(&mut vfs);
+                sqlite3_vfs_unregister(&mut *vfs);
                 r
             }
             "db_config_more_flags_and_reset_db" => {

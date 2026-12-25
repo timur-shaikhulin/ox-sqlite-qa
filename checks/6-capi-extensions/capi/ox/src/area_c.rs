@@ -732,7 +732,7 @@ pub fn run(case: &str, _dir: &Path) -> Option<String> {
                     Arg::Int(0),
                     Arg::Int(7),
                     Arg::Int(300),
-                    Arg::Ptr(0),
+                    Arg::Ptr(None),
                     Arg::Int(6),
                     Arg::Int(2),
                     Arg::Text(c"abcd"),
