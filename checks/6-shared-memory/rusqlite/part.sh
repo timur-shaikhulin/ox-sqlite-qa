@@ -6,7 +6,8 @@
 #
 # probe/ is one program over both. Each case runs in its own process and
 # directory, twice on each engine. A case is WAY_NAMES. The ways: `open`, both
-# connections open it; `attach`, both attach it; `opened`, the first opens it and
+# connections open it; `attach`, both attach it, to databases of their own;
+# `beside`, both attach it to the same database; `opened`, the first opens it and
 # the second attaches it; `attached`, the other way round. For each pair of
 # names: what the second connection sees, what the first sees of the second's
 # writing, and what is left when the first is closed.
@@ -87,7 +88,7 @@ one() { # CASE: its line of the table, in a file of its own
 }
 
 cases="control_version open_flags"
-for way in open attach opened attached; do
+for way in open attach beside opened attached; do
   for names in same order vfs othervfs spelled private file; do
     cases="$cases ${way}_$names"
   done

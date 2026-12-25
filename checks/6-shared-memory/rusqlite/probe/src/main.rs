@@ -39,7 +39,7 @@ fn main() {
     let (way, names) = a[1].split_once('_').unwrap();
     let (first, second) = match way {
         "open" => (false, false),
-        "attach" => (true, true),
+        "attach" | "beside" => (true, true),
         "opened" => (false, true),
         "attached" => (true, false),
         _ => panic!("no way {way}"),
@@ -71,7 +71,7 @@ fn main() {
     .collect();
     let mut said = Vec::new();
     for (i, (x, y)) in pairs.iter().enumerate() {
-        said.push(match (reach(x, first, &a[2], 2 * i), reach(y, second, &a[2], 2 * i + 1)) {
+        said.push(match (reach(x, first, &a[2], 2 * i), reach(y, second, &a[2], 2 * i + usize::from(way != "beside"))) {
             (Ok((c, m)), Ok((d, o))) => {
                 let made = c.execute_batch(&format!("CREATE TABLE {m}.t(x); INSERT INTO {m}.t VALUES(1)"));
                 let sees = made.map_or_else(|e| format!("not made: {e}"), |()| see(&d, o));
