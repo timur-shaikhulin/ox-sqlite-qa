@@ -7,4 +7,6 @@ Since 0.2.23 ox-sqlite locks files on Linux with what Rust's standard library ha
 - `run.sh`: the check in CI. `SHARDS` has its groups of cases.
 - `repro.sh CASE...` and `repro/`: the cases of each issue; they fail while the bug is there.
 
+The shard `wal` came with a second look at the same locks: in `other-closes-wal` SQLite's shell has a WAL database open when this program opens it with `vfs=unix`, and closes it before this program commits; in `other-closes-wal-while-waiting` the first read waits for that. Not kept: a child made by `fork` that goes on with its copy of a connection; SQLite forbids that to its programs.
+
 Expected and not a finding: another program is refused while this one has the file, and after a kill ("Other SQLite programs on Linux" in ox-sqlite's `docs/ox-rusqlite.md`).
