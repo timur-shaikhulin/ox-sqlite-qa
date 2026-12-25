@@ -38,7 +38,7 @@ s03	checks/6-variant-hunt-4/repro/single-thread-stale-reads.sh	130	fixed
 s03	checks/6-variant-hunt-4/repro/write-runs-twice-reader-other-instance.sh	129	fixed
 s03	checks/8-real-projects/repro/replaced-wal-file.sh	216	open
 s04	checks/6-functions-and-types/repro/scalar-function-slow.sh	260	open
-s04	checks/6-functions-and-types/repro/window-finalize-called-on-empty-frame.sh	259	open
+s04	checks/6-functions-and-types/repro/window-finalize-called-on-empty-frame.sh	259	fixed
 s04	checks/6-variant-hunt-3/repro/auto-extension-error-text-panics-open.sh	78	fixed
 s04	checks/6-variant-hunt-3/repro/closures-kept-after-close-v2.sh	80	fixed
 s04	checks/6-variant-hunt-3/repro/create-function-long-name-aborts.sh	79	fixed
