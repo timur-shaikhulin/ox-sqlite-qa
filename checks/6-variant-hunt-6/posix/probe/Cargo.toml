@@ -1,0 +1,9 @@
+[package]
+name = "vh6-posix-probe"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# (part.sh appends rusqlite: orig, ox, or ox_locks)
+[dependencies]
