@@ -8,7 +8,8 @@ per mutant with QA_MUTANT=ID. A mutant is caught by an oracle when that oracle r
 something it did not report in either of two runs with no mutant active, the mutated
 line was executed in that run, and a second run of the mutant reports something new too.
 
-stage.json: "mutants" ("all" or ids), "tiers" (the existing oracles, in order; they never
+stage.json: "mutants" ("all" or ids; or "shards", {name: ids}, with the names as the lines
+of a file SHARDS: one runner each), "tiers" (the existing oracles, in order; they never
 see the scenarios this check added), "only" ({tier: ids} to limit a tier), "kill" (true:
 also try the new scenarios in candidates/, corpus/mutants/ and checks/wal-recovery/ on
 every mutant, whatever the oracles did), "deadline_s".
@@ -31,6 +32,8 @@ import time
 
 root, check_dir, results = (pathlib.Path(p).resolve() for p in sys.argv[1:4])
 stage = json.loads((check_dir / "stage.json").read_text())
+if os.environ.get("SHARD"):  # "shards" of stage.json: the mutants of each runner
+    stage["mutants"] = stage["shards"][os.environ["SHARD"]]
 T0 = time.monotonic()
 DEADLINE = T0 + stage.get("deadline_s", 15600)
 
