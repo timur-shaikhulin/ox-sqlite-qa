@@ -1,7 +1,9 @@
 use crate::util::{full, int, memory, val};
+use fallible_streaming_iterator::FallibleStreamingIterator;
 use rusqlite::backup::Backup;
+use rusqlite::hooks::Wal;
 use rusqlite::session::{Changegroup, Changeset, ConflictAction, ConflictType, Session};
-use rusqlite::{params, Connection, OpenFlags, Result};
+use rusqlite::{Connection, OpenFlags, Result};
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -19,6 +21,11 @@ pub const CASES: &[&str] = &[
     "conn_large_utf16_serialize_session",
     "conn_25_connections_autocommit",
 ];
+
+fn has_changes(cs: &Changeset) -> Result<bool> {
+    let mut it = cs.iter()?;
+    Ok(it.next()?.is_some())
+}
 
 fn count_sum(c: &Connection) -> String {
     match c.query_row("SELECT count(*), coalesce(sum(x), 0) FROM t", [], |r| {
@@ -236,7 +243,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let hook_calls = Arc::new(AtomicI32::new(0));
             let tp = total_pages.clone();
             let hc = hook_calls.clone();
-            c.wal_hook(Some(move |wal, pages| {
+            c.wal_hook(Some(move |wal: &mut Wal, pages: i32| {
                 hc.fetch_add(1, Ordering::Relaxed);
                 tp.fetch_add(pages, Ordering::Relaxed);
                 if pages >= 2 {
@@ -304,7 +311,10 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let sz = data.len();
             c_dst.deserialize_read_exact("main", Cursor::new(&*data), sz, false)?;
             c_dst.apply(&inv, None::<fn(&str) -> bool>, |_, ct| {
-                if matches!(ct, ConflictType::Data | ConflictType::Conflict) {
+                if matches!(
+                    ct,
+                    ConflictType::SQLITE_CHANGESET_DATA | ConflictType::SQLITE_CHANGESET_CONFLICT
+                ) {
                     ConflictAction::SQLITE_CHANGESET_ABORT
                 } else {
                     ConflictAction::SQLITE_CHANGESET_OMIT
@@ -314,9 +324,9 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             format!(
                 "u16={} blen={blen} inv={} cat={} grp={} after_inv={after_inv}",
                 got.len(),
-                !inv.is_empty(),
-                !cat.is_empty(),
-                !grp.is_empty()
+                has_changes(&inv)?,
+                has_changes(&cat)?,
+                has_changes(&grp)?
             )
         }
         "conn_25_connections_autocommit" => {

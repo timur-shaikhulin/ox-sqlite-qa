@@ -74,6 +74,9 @@ impl ErrCfg {
 }
 
 #[cfg(feature = "orig_044")]
+unsafe impl Send for ErrTab {}
+
+#[cfg(feature = "orig_044")]
 unsafe impl VTab for ErrTab {
     type Aux = ErrCfg;
     type Cursor<'a> = ErrCur;
