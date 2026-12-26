@@ -33,12 +33,12 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             rusqlite::vtab::array::load_module(&c)?;
             let mut a1 = Rc::new((0..500).map(|i| Value::from(format!("v{i}"))).collect::<Vec<_>>());
             let mut s = c.prepare("SELECT value FROM rarray(?1) LIMIT 1")?;
-            let r1: String = s.query_row([&a1], |r| r.get(0))?;
-            let r2: String = s.query_row([&a1], |r| r.get(0))?;
+            let r1: String = s.query_row([a1.clone()], |r| r.get(0))?;
+            let r2: String = s.query_row([a1.clone()], |r| r.get(0))?;
             let old = a1.clone();
             Rc::make_mut(&mut a1)[0] = Value::from("new".to_owned());
-            let r3: String = s.query_row([&a1], |r| r.get(0))?;
-            let r4: String = s.query_row([&old], |r| r.get(0))?;
+            let r3: String = s.query_row([a1.clone()], |r| r.get(0))?;
+            let r4: String = s.query_row([old.clone()], |r| r.get(0))?;
             let sc1 = Rc::strong_count(&a1);
             s.clear_bindings();
             let sc2 = Rc::strong_count(&old);
@@ -47,7 +47,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             if let Some(v) = Rc::get_mut(&mut old) {
                 v[0] = Value::from("again".to_owned());
             }
-            let r5: String = s.query_row([&old], |r| r.get(0))?;
+            let r5: String = s.query_row([old.clone()], |r| r.get(0))?;
             drop(s);
 
             let mut s2 = c.prepare(
@@ -55,7 +55,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             )?;
             let mut pairs = Vec::new();
             for (x, y) in [(&old, &a1), (&a1, &old), (&old, &old)] {
-                pairs.push(s2.query_row([x, y], |r| r.get::<_, String>(0))?);
+                pairs.push(s2.query_row([x.clone(), y.clone()], |r| r.get::<_, String>(0))?);
             }
             drop(s2);
             format!(
@@ -68,7 +68,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let c = memory()?;
             rusqlite::vtab::array::load_module(&c)?;
             let empty = Rc::new(Vec::<Value>::new());
-            let empty_cnt: i64 = c.query_row("SELECT count(*) FROM rarray(?1)", [&empty], |r| r.get(0))?;
+            let empty_cnt: i64 = c.query_row("SELECT count(*) FROM rarray(?1)", [empty], |r| r.get(0))?;
             let edge = Rc::new(vec![
                 Value::Null,
                 Value::Integer(i64::MIN),
@@ -86,7 +86,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
                 Value::Blob(vec![0, 1, 255]),
             ]);
             let mut s = c.prepare("SELECT rowid, typeof(value), value FROM rarray(?1) ORDER BY rowid")?;
-            let rows = s.query_map([&edge], |r| {
+            let rows = s.query_map([edge], |r| {
                 let id: i64 = r.get(0)?;
                 let ty: String = r.get(1)?;
                 let raw = fmt_raw(r.get_ref(2)?);
@@ -104,7 +104,7 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             let mut arr = Rc::new(vec![Value::from(10i64), Value::from(20i64)]);
             let sum: i64 = {
                 let mut cs = c.prepare_cached("SELECT sum(value) FROM rarray(?1)")?;
-                cs.query_row([&arr], |r| r.get(0))?
+                cs.query_row([arr.clone()], |r| r.get(0))?
             };
             let sc_after_drop = Rc::strong_count(&arr);
             let gm_after_drop = Rc::get_mut(&mut arr).is_some();
@@ -118,9 +118,9 @@ pub fn run(case: &str, _dir: &Path) -> Result<Option<String>> {
             rusqlite::vtab::array::load_module(&c)?;
             let arr = Rc::new(vec![Value::from(1i64)]);
             let mut s = c.prepare("SELECT value FROM rarray(?1)")?;
-            let e0 = val(s.raw_bind_parameter(0, &arr));
-            let e2 = val(s.raw_bind_parameter(2, &arr));
-            let e_max = val(s.raw_bind_parameter(usize::MAX, &arr));
+            let e0 = val(s.raw_bind_parameter(0, arr.clone()));
+            let e2 = val(s.raw_bind_parameter(2, arr.clone()));
+            let e_max = val(s.raw_bind_parameter(usize::MAX, arr.clone()));
             let sc_before = Rc::strong_count(&arr);
             drop(s);
             let sc_after = Rc::strong_count(&arr);

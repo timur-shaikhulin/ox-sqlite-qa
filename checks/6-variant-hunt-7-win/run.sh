@@ -31,7 +31,9 @@ case $SHARD in
       paths_main_variants paths_uri_and_extended paths_attach_variants
       paths_drive_and_root_relative paths_unicode_and_long
       paths_cwd_differs_from_db paths_same_file_different_spellings
-      readonly_attr_and_temp_store_file"
+      readonly_attr_and_temp_store_file
+      two_conn_wal_threads same_proc_wal_backup_concurrent
+      many_conns_36_and_large_sort large_utf16_and_query_win"
     ;;
   zone_crash)
     cases="zone_europe zone_eastern zone_eastern_off zone_lord_howe zone_india zone_nepal zone_chatham

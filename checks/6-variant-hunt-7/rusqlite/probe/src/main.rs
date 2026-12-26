@@ -1,5 +1,6 @@
 mod arrays_fn_text;
 mod util;
+mod v0231_conns;
 mod vtab_stack;
 mod win_agg;
 
@@ -13,7 +14,10 @@ fn run_all(case: &str, dir: &Path) -> Result<Option<String>> {
     if let Some(s) = arrays_fn_text::run(case, dir)? {
         return Ok(Some(s));
     }
-    vtab_stack::run(case, dir)
+    if let Some(s) = vtab_stack::run(case, dir)? {
+        return Ok(Some(s));
+    }
+    v0231_conns::run(case, dir)
 }
 
 fn main() {
@@ -23,6 +27,7 @@ fn main() {
             .iter()
             .chain(arrays_fn_text::CASES)
             .chain(vtab_stack::CASES)
+            .chain(v0231_conns::CASES)
         {
             println!("{c}");
         }

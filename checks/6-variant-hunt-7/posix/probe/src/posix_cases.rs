@@ -38,6 +38,10 @@ pub const CASES: &[&str] = &[
     "fld_emfile_0page_commit_and_access",
     "brl_emfile_0page_commit_and_access",
     "fld_open_dir_cantopen",
+    // oxlift 0.2.31 per-connection Library + behind()/catch_up() + multi-region SHM
+    "fld_same_proc_wal_two_conns_behind_and_nomutex",
+    "fld_same_proc_wal_multipage_shm",
+    "fld_wal_reopen_after_checkpoint_two_conns",
 ];
 
 pub fn run_child(role: &str, args: &[&str]) -> Option<()> {
@@ -472,6 +476,65 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
                 Err(e) => err_code(&e),
             };
             format!("rw={r_rw} ro={r_ro}")
+        }
+        "fld_same_proc_wal_two_conns_behind_and_nomutex" => {
+            let mut parts = Vec::new();
+            for (tag, extra) in [
+                ("fullmutex", OpenFlags::SQLITE_OPEN_FULL_MUTEX),
+                ("nomutex", OpenFlags::SQLITE_OPEN_NO_MUTEX),
+            ] {
+                let db = dir.join(format!("bn_{tag}.db"));
+                let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | extra;
+                let w = Connection::open_with_flags(&db, flags)?;
+                w.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(x INT);")?;
+                let r = Connection::open_with_flags(&db, flags)?;
+                let mut seen = Vec::new();
+                for i in 1..=30 {
+                    w.execute("INSERT INTO t VALUES (?1)", [i])?;
+                    if i % 10 == 0 {
+                        seen.push(say(int(&r, "SELECT sum(x) FROM t")));
+                    }
+                }
+                let ck = say(text(&w, "PRAGMA wal_checkpoint(TRUNCATE)"));
+                let fin = say(int(&r, "SELECT count(*) FROM t"));
+                parts.push(format!("{tag}:seen=[{}],ck={ck},fin={fin}", seen.join(",")));
+            }
+            parts.join(" ; ")
+        }
+        "fld_same_proc_wal_multipage_shm" => {
+            let db = dir.join("mpshm.db");
+            let w = Connection::open(&db)?;
+            w.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(id INTEGER PRIMARY KEY, pad BLOB);")?;
+            let r = Connection::open(&db)?;
+            let mut stmt = w.prepare("INSERT INTO t VALUES (?1, zeroblob(300))")?;
+            for i in 1..=4500i64 {
+                stmt.execute([i])?;
+            }
+            drop(stmt);
+            let shm_len = fs::metadata(beside(&db, "-shm")).map(|m| m.len()).unwrap_or(0);
+            let r_cnt = say(int(&r, "SELECT count(*) FROM t"));
+            let ck = say(text(&w, "PRAGMA wal_checkpoint(TRUNCATE)"));
+            let r_after = say(int(&r, "SELECT count(*) FROM t"));
+            format!("shm_gt_32k={} r_cnt={r_cnt} ck={ck} r_after={r_after}", shm_len > 32768)
+        }
+        "fld_wal_reopen_after_checkpoint_two_conns" => {
+            let db = dir.join("wrc.db");
+            let c1 = Connection::open(&db)?;
+            c1.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES (1);")?;
+            let c2 = Connection::open(&db)?;
+            c2.execute_batch("BEGIN; SELECT count(*) FROM t;")?;
+            c1.execute_batch("INSERT INTO t VALUES (2);")?;
+            drop(c1);
+            let c3 = Connection::open(&db)?;
+            let ck1 = say(text(&c3, "PRAGMA wal_checkpoint(PASSIVE)"));
+            drop(c3);
+            let c2_snap = say(int(&c2, "SELECT sum(x) FROM t"));
+            c2.execute_batch("COMMIT;")?;
+            let c2_w = say_ok(c2.execute_batch("INSERT INTO t VALUES (3);"));
+            let c4 = Connection::open(&db)?;
+            let c4_q = say(int(&c4, "SELECT sum(x) FROM t"));
+            let ic = integrity(&c4);
+            format!("ck1={ck1} snap={c2_snap} w={c2_w} q={c4_q} ic={ic}")
         }
         _ => return Ok(None),
     };

@@ -25,8 +25,29 @@ struct ErrCfg {
     kind: &'static str,
 }
 
-struct ErrTab(ErrCfg);
-struct ErrCur(ErrCfg);
+#[cfg(feature = "orig_044")]
+#[repr(C)]
+struct ErrTab {
+    base: rusqlite::vtab::sqlite3_vtab,
+    cfg: ErrCfg,
+}
+#[cfg(not(feature = "orig_044"))]
+struct ErrTab {
+    cfg: ErrCfg,
+}
+
+#[cfg(feature = "orig_044")]
+#[repr(C)]
+struct ErrCur {
+    base: rusqlite::vtab::sqlite3_vtab_cursor,
+    cfg: ErrCfg,
+    done: bool,
+}
+#[cfg(not(feature = "orig_044"))]
+struct ErrCur {
+    cfg: ErrCfg,
+    done: bool,
+}
 
 fn make_err(kind: &str) -> Error {
     match kind {
@@ -66,11 +87,17 @@ unsafe impl VTab for ErrTab {
     ) -> Result<(Cow<'static, CStr>, Self)> {
         let cfg = aux.unwrap().clone();
         cfg.check("connect")?;
-        Ok((c"CREATE TABLE x(a)".into(), ErrTab(cfg)))
+        Ok((
+            c"CREATE TABLE x(a)".into(),
+            ErrTab {
+                base: rusqlite::vtab::sqlite3_vtab::default(),
+                cfg,
+            },
+        ))
     }
     fn best_index(&self, info: &mut IndexInfo) -> Result<bool> {
-        self.0.check("best_index")?;
-        if self.0.method == "rhs_bounds" {
+        self.cfg.check("best_index")?;
+        if self.cfg.method == "rhs_bounds" {
             let r0 = val(info.rhs_value(0).map(|o| o.map(|_| 1)));
             let r99 = val(info.rhs_value(99).map(|o| o.map(|_| 1)));
             let rmax = val(info.rhs_value(usize::MAX).map(|o| o.map(|_| 1)));
@@ -84,8 +111,12 @@ unsafe impl VTab for ErrTab {
         Ok(true)
     }
     fn open(&self) -> Result<ErrCur> {
-        self.0.check("open")?;
-        Ok(ErrCur(self.0.clone()))
+        self.cfg.check("open")?;
+        Ok(ErrCur {
+            base: rusqlite::vtab::sqlite3_vtab_cursor::default(),
+            cfg: self.cfg.clone(),
+            done: false,
+        })
     }
 }
 
@@ -103,11 +134,11 @@ impl VTab for ErrTab {
     ) -> Result<(Cow<'static, CStr>, Self)> {
         let cfg = aux.unwrap().clone();
         cfg.check("connect")?;
-        Ok((c"CREATE TABLE x(a)".into(), ErrTab(cfg)))
+        Ok((c"CREATE TABLE x(a)".into(), ErrTab { cfg }))
     }
     fn best_index(&self, info: &mut IndexInfo) -> Result<bool> {
-        self.0.check("best_index")?;
-        if self.0.method == "rhs_bounds" {
+        self.cfg.check("best_index")?;
+        if self.cfg.method == "rhs_bounds" {
             let r0 = val(info.rhs_value(0).map(|o| o.map(|_| 1)));
             let r99 = val(info.rhs_value(99).map(|o| o.map(|_| 1)));
             let rmax = val(info.rhs_value(usize::MAX).map(|o| o.map(|_| 1)));
@@ -121,8 +152,11 @@ impl VTab for ErrTab {
         Ok(true)
     }
     fn open(&mut self) -> Result<ErrCur> {
-        self.0.check("open")?;
-        Ok(ErrCur(self.0.clone()))
+        self.cfg.check("open")?;
+        Ok(ErrCur {
+            cfg: self.cfg.clone(),
+            done: false,
+        })
     }
 }
 
@@ -142,7 +176,7 @@ impl CreateVTab for ErrTab {
         Self::connect(db, Some(&cfg), m, d, t, a)
     }
     fn destroy(&self) -> Result<()> {
-        self.0.check("destroy")
+        self.cfg.check("destroy")
     }
 }
 
@@ -162,27 +196,29 @@ impl CreateVTab for ErrTab {
         Self::connect(db, Some(&cfg), m, d, t, a)
     }
     fn destroy(&self) -> Result<()> {
-        self.0.check("destroy")
+        self.cfg.check("destroy")
     }
 }
 
 #[cfg(feature = "orig_044")]
 unsafe impl VTabCursor for ErrCur {
     fn filter(&mut self, _: c_int, _: Option<&CStr>, _: &Filters<'_>) -> Result<()> {
-        self.0.check("filter")
+        self.done = false;
+        self.cfg.check("filter")
     }
     fn next(&mut self) -> Result<()> {
-        self.0.check("next")
+        self.done = true;
+        self.cfg.check("next")
     }
     fn eof(&self) -> bool {
-        false
+        self.done
     }
     fn column(&self, ctx: &mut Context, _: c_int) -> Result<()> {
         ctx.set_result(42i64)?;
-        self.0.check("column")
+        self.cfg.check("column")
     }
     fn rowid(&self) -> Result<i64> {
-        self.0.check("rowid")?;
+        self.cfg.check("rowid")?;
         Ok(1)
     }
 }
@@ -190,20 +226,22 @@ unsafe impl VTabCursor for ErrCur {
 #[cfg(not(feature = "orig_044"))]
 impl VTabCursor for ErrCur {
     fn filter(&mut self, _: c_int, _: Option<&str>, _: &Filters<'_>) -> Result<()> {
-        self.0.check("filter")
+        self.done = false;
+        self.cfg.check("filter")
     }
     fn next(&mut self) -> Result<()> {
-        self.0.check("next")
+        self.done = true;
+        self.cfg.check("next")
     }
     fn eof(&self) -> bool {
-        false
+        self.done
     }
     fn column(&self, ctx: &mut Context<'_>, _: c_int) -> Result<()> {
         ctx.set_result(42i64)?;
-        self.0.check("column")
+        self.cfg.check("column")
     }
     fn rowid(&self) -> Result<i64> {
-        self.0.check("rowid")?;
+        self.cfg.check("rowid")?;
         Ok(1)
     }
 }

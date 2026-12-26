@@ -105,6 +105,10 @@ pub fn run(case: &str, dir: &Path, writer: &str, reader: &str) -> bool {
         "paths_cwd_differs_from_db" => paths_cwd_differs_from_db(dir),
         "paths_same_file_different_spellings" => paths_same_file_different_spellings(dir),
         "readonly_attr_and_temp_store_file" => readonly_attr_and_temp_store_file(dir),
+        "two_conn_wal_threads" => two_conn_wal_threads(dir),
+        "same_proc_wal_backup_concurrent" => same_proc_wal_backup_concurrent(dir),
+        "many_conns_36_and_large_sort" => many_conns_36_and_large_sort(dir),
+        "large_utf16_and_query_win" => large_utf16_and_query_win(dir),
         _ => return false,
     }
     true
@@ -594,4 +598,99 @@ fn readonly_attr_and_temp_store_file(dir: &Path) {
         Err(e) => why(e),
     };
     println!("def=({r_def}) ro=({r_ro})");
+}
+
+fn two_conn_wal_threads(dir: &Path) {
+    let db = dir.join("wth.db");
+    let c1 = Connection::open(&db).unwrap();
+    c1.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES (0);").unwrap();
+    c1.busy_timeout(Duration::from_millis(2000)).unwrap();
+    let c2 = Connection::open(&db).unwrap();
+    c2.busy_timeout(Duration::from_millis(2000)).unwrap();
+
+    let h1 = std::thread::spawn(move || {
+        for i in 1..=20 {
+            c1.execute("INSERT INTO t VALUES (?1)", [i]).unwrap();
+        }
+        sql(&c1, "SELECT count(*) FROM t")
+    });
+    let h2 = std::thread::spawn(move || {
+        let mut last = String::new();
+        for _ in 0..20 {
+            last = sql(&c2, "SELECT count(*) >= 1 FROM t");
+        }
+        (c2, last)
+    });
+    let cnt1 = h1.join().unwrap();
+    let (c2, ok2) = h2.join().unwrap();
+    println!("cnt1={cnt1} ok2={ok2} fin={} ic={}", sql(&c2, "SELECT count(*), sum(x) FROM t"), sql(&c2, "PRAGMA integrity_check"));
+}
+
+fn same_proc_wal_backup_concurrent(dir: &Path) {
+    let src_p = dir.join("bsrc.db");
+    let dst_p = dir.join("bdst.db");
+    let src = Connection::open(&src_p).unwrap();
+    src.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB);
+         WITH n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<200)
+         INSERT INTO t SELECT i, zeroblob(1500) FROM n;",
+    )
+    .unwrap();
+    let w = Connection::open(&src_p).unwrap();
+    w.busy_timeout(Duration::from_millis(2000)).unwrap();
+    let mut dst = Connection::open(&dst_p).unwrap();
+    let bk = Backup::new(&src, &mut dst).unwrap();
+    let s1 = did(bk.step(3));
+    w.execute("INSERT INTO t VALUES (901, zeroblob(1500))", []).unwrap();
+    let s2 = did(bk.step(3));
+    w.execute("INSERT INTO t VALUES (902, zeroblob(1500))", []).unwrap();
+    let rest = did(bk.run_to_completion(5, Duration::from_millis(2), None));
+    drop(bk);
+    println!(
+        "s1={s1} s2={s2} rest={rest} dst={} src={} ic={}",
+        sql(&dst, "SELECT count(*) FROM t"),
+        sql(&w, "SELECT count(*) FROM t"),
+        sql(&dst, "PRAGMA integrity_check")
+    );
+}
+
+fn many_conns_36_and_large_sort(dir: &Path) {
+    let db = dir.join("m36.db");
+    let mut conns = Vec::with_capacity(36);
+    for _ in 0..36 {
+        let c = Connection::open(&db).unwrap();
+        c.busy_timeout(Duration::from_millis(2000)).unwrap();
+        conns.push(c);
+    }
+    conns[0]
+        .execute_batch(
+            "CREATE TABLE t(id INTEGER PRIMARY KEY, v BLOB);
+             WITH n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<200)
+             INSERT INTO t SELECT i, zeroblob(100000) FROM n;",
+        )
+        .unwrap();
+    let w31 = sql(&conns[31], "INSERT INTO t VALUES (901, zeroblob(1000))");
+    let w35 = sql(&conns[35], "INSERT INTO t VALUES (902, zeroblob(1000))");
+    let sort35 = sql(&conns[35], "SELECT count(*), max(length(v)) FROM (SELECT v FROM t ORDER BY v DESC, id DESC)");
+    let cnt0 = sql(&conns[0], "SELECT count(*) FROM t");
+    let ic = sql(&conns[0], "PRAGMA integrity_check");
+    println!("w31={w31} w35={w35} sort35={sort35} cnt0={cnt0} ic={ic}");
+}
+
+fn large_utf16_and_query_win(dir: &Path) {
+    let db = dir.join("u16.db");
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch("PRAGMA encoding='UTF-16le'; CREATE TABLE t(x TEXT, b BLOB);")
+        .unwrap();
+    let w = sql(&c, "INSERT INTO t VALUES (hex(zeroblob(10000000)), zeroblob(10000000))");
+    let s_len = match c.query_row("SELECT x FROM t", [], |r| r.get::<_, String>(0)) {
+        Ok(s) => format!("ok({})", s.len()),
+        Err(e) => why(e),
+    };
+    let b_len = match c.query_row("SELECT b FROM t", [], |r| r.get::<_, Vec<u8>>(0)) {
+        Ok(b) => format!("ok({})", b.len()),
+        Err(e) => why(e),
+    };
+    println!("w={w} s={s_len} b={b_len}");
 }
