@@ -10,7 +10,7 @@ s01	checks/6-file-locking/repro/leftover-journal.sh	225	accepted	killed-while-ne
 s01	checks/6-file-locking/repro/link-stays.sh	230	open
 s01	checks/6-file-locking/repro/long-name.sh	228	fixed
 s01	checks/6-file-locking/repro/moved-with-journal.sh	226	fixed
-s01	checks/6-file-locking/repro/new-file.sh	227	open
+s01	checks/6-file-locking/repro/new-file.sh	227	accepted	empty-file-read-first\t[^\t]*\t[^\t]*unable to open database file \(14\)[^\t]*committed meanwhile: false
 s01	checks/6-file-locking/repro/other-build.sh	231	fixed
 s01	checks/6-file-locking/repro/other-closes-wal.sh	246	fixed
 s01	checks/6-file-locking/repro/read-only-stays-exclusive.sh	232	fixed
@@ -29,7 +29,7 @@ s03	checks/6-fixers-finds/repro/drop-if-exists-of-dropped.sh	208	fixed
 s03	checks/6-fixers-finds/repro/fork-child-closes-after-parent.sh	211	fixed
 s03	checks/6-fixers-finds/repro/fork-child-read-ends-parents-lock.sh	213	accepted	child_reads_in_parents_transaction\t
 s03	checks/6-fixers-finds/repro/fulltext-write-count.sh	186	fixed
-s03	checks/6-fixers-finds/repro/inserts-beside-many-connections.sh	189	open
+s03	checks/6-fixers-finds/repro/inserts-beside-many-connections.sh	189	fixed-slow
 s03	checks/6-fixers-finds/repro/new-name-while-locked.sh	206	fixed
 s03	checks/6-fixers-finds/repro/raise-abort-becomes-locked.sh	187	fixed
 s03	checks/6-fixers-finds/repro/refused-drop-counts-rows.sh	188	fixed
@@ -72,12 +72,12 @@ s05	checks/6-variant-hunt-5/repro/wal-reader-without-write-access-io-error.sh	17
 s05	checks/6-variant-hunt-5/repro/backup-ignores-new-timeout.sh	165	fixed
 s05	checks/6-variant-hunt-5/repro/busy-handler-asked-after-no.sh	168	fixed
 s05	checks/6-variant-hunt-5/repro/connection-dropped-in-callback-keeps-lock.sh	171	fixed
-s05	checks/6-variant-hunt-5/repro/reader-enters-after-refused-commit.sh	172	open
+s05	checks/6-variant-hunt-5/repro/reader-enters-after-refused-commit.sh	172	fixed
 s05	checks/6-variant-hunt-5/repro/script-trigger-in-name-slow.sh	176	fixed-slow
 s05	checks/6-variant-hunt-5/repro/session-calls-interrupt.sh	173	fixed
 s05	checks/6-variant-hunt-5/repro/unlock-notify-blob-open-hangs.sh	169	fixed
 s05	checks/6-variant-hunt-5/repro/wait-after-first-row-starts-again.sh	164	fixed
-s05	checks/6-variant-hunt-5/repro/wait-gives-up-its-lock.sh	166	open
+s05	checks/6-variant-hunt-5/repro/wait-gives-up-its-lock.sh	166	fixed
 s06	checks/6-hooks-and-sessions/repro/blob-calls-slow.sh	239	open
 s06	checks/6-hooks-and-sessions/repro/preupdate-hook-slow.sh	235	fixed-slow
 s06	checks/6-variant-hunt-2/repro/interrupt-handle-slows-every-statement.sh	61	fixed-slow	5
@@ -110,7 +110,7 @@ s08	checks/6-variant-hunt-4/repro/busy-timeout-text-runs-twice.sh	117	fixed
 s08	checks/6-variant-hunt-4/repro/interrupt-ignored-after-spill.sh	123	fixed
 s08	checks/6-variant-hunt-4/repro/long-batch-slow.sh	131	fixed-slow
 s08	checks/6-variant-hunt-4/repro/prepare-tail-error-differs.sh	121	fixed
-s08	checks/6-variant-hunt-4/repro/waiting-call-repeats-callbacks.sh	113	accepted	steps_waiting_for_writer\t1 steps_same=true progress_calls_same=true\t1 
+s08	checks/6-variant-hunt-4/repro/waiting-call-repeats-callbacks.sh	113	fixed
 s08	checks/8-real-projects/repro/read-only-processes.sh	221	fixed
 s09	checks/6-table-modules/repro/table-rows-slow.sh	242	open
 s09	checks/6-variant-hunt/repro/backup-copies-snapshot.sh	38	fixed
@@ -134,7 +134,7 @@ s09	checks/6-variant-hunt-5/repro/api-vtab-index-text.sh	204	open
 s09	checks/6-variant-hunt-5/repro/session-iterate-stream-refused.sh	192	open
 s10	checks/6-out-of-descriptors/repro/no-descriptor-for-a-temporary-file.sh	256	fixed
 s10	checks/6-out-of-descriptors/repro/out-of-descriptors-waits-for-a-lock.sh	255	fixed
-s10	checks/6-shared-memory/repro/attached-shared-memory-is-not-shared.sh	258	open
+s10	checks/6-shared-memory/repro/attached-shared-memory-is-not-shared.sh	258	fixed
 s10	checks/6-shared-memory/repro/shared-memory-with-the-vfs-named.sh	257	open
 s10	checks/6-variant-hunt-3/repro/asinh-acosh-oldest-rust.sh	92	fixed
 s10	checks/6-variant-hunt-3/repro/collation-needed-copies-instance.sh	86	accepted	collation_needed_(empty|100mb)_db_speed
