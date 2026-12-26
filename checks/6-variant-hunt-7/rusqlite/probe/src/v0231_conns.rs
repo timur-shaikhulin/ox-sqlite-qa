@@ -299,6 +299,8 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             sess2.attach(None::<&str>)?;
             c_ser.execute_batch("UPDATE u SET v = 'TWO' WHERE id = 2;")?;
             let cs2 = sess2.changeset()?;
+            drop(sess2);
+            drop(sess);
             let inv = cs1.invert()?;
             let cat = Changeset::concat(&cs1, &cs2)?;
             let mut cg = Changegroup::new()?;
