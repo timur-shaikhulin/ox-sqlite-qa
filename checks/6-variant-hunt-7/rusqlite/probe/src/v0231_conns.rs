@@ -310,7 +310,7 @@ pub fn run(case: &str, dir: &Path) -> Result<Option<String>> {
             let mut c_dst = memory()?;
             let sz = data.len();
             c_dst.deserialize_read_exact("main", Cursor::new(&*data), sz, false)?;
-            c_dst.apply(&inv, None::<fn(&str) -> bool>, |_, ct| {
+            c_dst.apply(&inv, None::<fn(&str) -> bool>, |ct, _| {
                 if matches!(
                     ct,
                     ConflictType::SQLITE_CHANGESET_DATA | ConflictType::SQLITE_CHANGESET_CONFLICT
