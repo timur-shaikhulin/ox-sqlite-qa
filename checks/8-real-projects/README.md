@@ -174,7 +174,7 @@ Four tests of ai-memory's hooks take four times as long, also alone: 0.27 s with
 
 Of all others in these tables for which SQLite needs at least 50 ms, none takes more than three times as long when it runs alone. In the full run of msime five short tests did; alone, one after another, they and a sixth one take 0.1 s with SQLite and 0.4 s with ox-sqlite in all, which is below the 50 ms for each. A query that gives the program many rows can: ox-sqlite#219. So can small reads by a connection opened read-only since oxlift 0.2.23: ox-sqlite#223.
 
-Nine projects again with oxlift 0.2.23 and 0.2.31, release builds, one test at a time (runs 52442237925 and 52442235394). Added up are the tests that took 20 ms or more on either engine, so the number of tests differs a little between the two:
+Ten projects again with oxlift 0.2.23 and 0.2.31, release builds, one test at a time (runs 52442237925 and 52442235394). Added up are the tests that took 20 ms or more on either engine, so the number of tests differs a little between the two:
 
 | Project | 0.2.23: SQLite | ox-sqlite | | 0.2.31: SQLite | ox-sqlite | |
 |---|--:|--:|--:|--:|--:|--:|
@@ -186,6 +186,7 @@ Nine projects again with oxlift 0.2.23 and 0.2.31, release builds, one test at a
 | lrclib | 2.5 s | 3.1 s | 1.2x | 2.5 s | 3.2 s | 1.3x |
 | matrix-rust-sdk | 22.0 s | 26.6 s | 1.2x | 21.2 s | 25.7 s | 1.2x |
 | msime | 60.0 s | 84.4 s | 1.4x | 47.6 s | 83.5 s | 1.8x |
+| nushell | 2.2 s | 2.3 s | 1.1x | 2.3 s | 2.4 s | 1.1x |
 
 anki has only two such tests (0.15 against 0.24 s).
 
