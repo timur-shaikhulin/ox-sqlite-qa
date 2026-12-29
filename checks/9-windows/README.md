@@ -35,12 +35,12 @@ A case is `NAME` or `NAME.WRITER-READER`, where the two are `c`, `ox` (ox-rusqli
 
 Only a `fixed` case that differs is run once more; the table says so if the second try was good. There is no second try for the cases of `crash`, which have 5 or 15 rounds of their own, for damage (`WRONG`, `malformed`, a program that ends badly), or for anything else: one bad time is enough there.
 
-When an issue is closed as fixed, change its cases from `open` to `fixed` and delete their files in `known/`.
+When an issue is closed as fixed, change its cases from `open` to `fixed` and delete their files in `known/`. When it is accepted as a known limitation, change those that differ to `accepted`.
 
 ## What the known differences say
 
-- **Memory (#177).** ox-sqlite gives a database on Windows 64 to 512 MiB to begin with, less the more databases are open, and more only between two calls. Beside 7 others the first try of every statement fails, as ox-sqlite's README says, and the second works. What the issue still has open, `VACUUM` with `temp_store=memory` failing at every try, was seen under Wine; it was not reproduced on a real Windows. So `memory_vacuum` says `MAY BE FIXED` until the issue is closed.
-- **Long paths (#182).** The limit is about bytes: a short path with Japanese letters works, and one of 170 characters and 480 bytes. One of 189 characters and 537 bytes does not.
+- **Memory (#177).** ox-sqlite gives a database on Windows 64 to 512 MiB to begin with, less the more databases are open, and more only between two calls. Beside 7 others the first try of every statement fails, as ox-sqlite's `docs/limitations.md` says, and the second works: a known limitation. `VACUUM` with `temp_store=memory` failing at every try was seen under Wine and never on a real Windows, so `memory_vacuum` has to be the same.
+- **Long paths (#182).** The limit is about bytes: a short path with Japanese letters works, and one of 170 characters and 480 bytes. One of 189 characters and 537 bytes does not. A known limitation.
 - **Processes.** By default a process that can write keeps the others away from the file for as long as it has it open. They get "database is locked", other SQLite programs "disk I/O error" (266), already when they open it. That is documented. With `vfs=unix` and `byte_range_locks` together, processes share a file that is not in WAL mode just as with C, and with C.
 - **Processes, not documented** (`undecided`):
   - `byte_range_locks` alone lets no second process in while the first only has the file open. It only lets others copy the file.
