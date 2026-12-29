@@ -175,3 +175,11 @@ for round in $(seq "$ROUNDS"); do
   done
 done
 python3 -I "$here/compare.py" "$SHARD" "$RESULTS_DIR" "$ROUNDS" "$RESULTS_DIR"
+echo "== times of the test, each round"
+python3 -I - "$RESULTS_DIR" <<'P'
+import sys,glob,os,xml.etree.ElementTree as ET
+for f in sorted(glob.glob(sys.argv[1]+"/*.xml")):
+    c=[(float(x.get("time") or 0),x.get("name")) for x in ET.parse(f).getroot().iter("testcase")]
+    t=[a for a,n in c if "non_root_session_cannot_decide" in n]
+    print("TIME",os.path.basename(f),t,"over 4 s:",[(n,a) for a,n in c if a>4])
+P
