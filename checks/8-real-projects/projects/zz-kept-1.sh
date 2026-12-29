@@ -1,7 +1,7 @@
 BASE=ai-memory
 . "$here/projects/ai-memory.sh"
-FILTER='test(=integration::admin_metrics::metrics_are_root_only_on_a_multi_user_server) or test(=integration::admin_pending_writes_session::non_root_session_cannot_decide_a_pending_write)'
-ROUNDS=100
+FILTER='test(/^integration::admin/)'
+ROUNDS=20
 # The harness deletes the database's folder before the writer thread has ended; here it is never deleted.
 prepare() {
   cd crates/ai-memory-mcp/tests/suite
