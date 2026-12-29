@@ -175,11 +175,15 @@ for round in $(seq "$ROUNDS"); do
   done
 done
 python3 -I "$here/compare.py" "$SHARD" "$RESULTS_DIR" "$ROUNDS" "$RESULTS_DIR"
-echo "== times of the test, each round"
-python3 -I - "$RESULTS_DIR" <<'P'
-import sys,glob,os,xml.etree.ElementTree as ET
-for f in sorted(glob.glob(sys.argv[1]+"/*.xml")):
-    c=[(float(x.get("time") or 0),x.get("name")) for x in ET.parse(f).getroot().iter("testcase")]
-    t=[a for a,n in c if "non_root_session_cannot_decide" in n]
-    print("TIME",os.path.basename(f),t,"over 4 s:",[(n,a) for a,n in c if a>4])
+echo "== pauses: rounds in which a test took 3 s more than its median with the same engine"
+python3 -I - "$RESULTS_DIR" "$ROUNDS" <<'P'
+import sys,statistics as st,collections,xml.etree.ElementTree as ET
+d,n=sys.argv[1],int(sys.argv[2])
+for e in("orig","ox"):
+    T=collections.defaultdict(list)
+    for r in range(1,n+1):
+        for x in ET.parse(f"{d}/{e}-{r}.xml").getroot().iter("testcase"): T[x.get("name")].append(float(x.get("time") or 0))
+    p=[(k,round(st.median(v),2),round(a,2)) for k,v in T.items() for a in v if a>st.median(v)+3]
+    print("PAUSE",e,len(p),"of",sum(map(len,T.values())),"runs")
+    for x in sorted(p): print("PAUSE  ",*x)
 P
