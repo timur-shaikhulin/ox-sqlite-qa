@@ -31,6 +31,22 @@ fn open(path: &str) -> Result<Connection, (&'static str, Error)> {
     c.execute_batch("PRAGMA user_version=4").map_err(|e| ("user_version", e))?;
     Ok(c)
 }
+/// The same without chance: the other connection commits (or holds the lock) between the read and the write.
+fn ordered() {
+    let a = Connection::open("o.db").unwrap();
+    a.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(())).unwrap();
+    let b = Connection::open("o.db").unwrap();
+    for held in [false, true] {
+        a.execute_batch("SAVEPOINT s").unwrap();
+        println!("exists: {:?}", exists(&a));
+        b.execute_batch("BEGIN IMMEDIATE; PRAGMA user_version=4").unwrap();
+        if !held { b.execute_batch("COMMIT").unwrap(); }
+        a.busy_timeout(Duration::from_millis(100)).unwrap();
+        println!("other {}: {:?}", if held { "holds the lock" } else { "has committed" }, a.execute_batch("CREATE TABLE state(k TEXT)"));
+        a.execute_batch("ROLLBACK TO s; RELEASE s").unwrap();
+        if held { b.execute_batch("COMMIT").unwrap(); }
+    }
+}
 fn main() {
     let begin = Instant::now();
     let found: Mutex<std::collections::BTreeMap<String, u32>> = Mutex::default();
@@ -53,7 +69,7 @@ fn main() {
         for x in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{path}{x}")); }
     }
     let found = found.into_inner().unwrap();
-    for k in found.keys() { println!("{k}"); }
+    ordered();
     let exe = std::env::current_exe().unwrap();
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/first-open.log").unwrap();
     writeln!(log, "{}: {rounds} rounds, {found:?}", if exe.to_string_lossy().contains("target-orig") { "original" } else { "ox-sqlite" }).unwrap();
