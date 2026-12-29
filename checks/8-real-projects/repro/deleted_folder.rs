@@ -32,7 +32,7 @@ fn main() {
             match case {
                 "folder deleted" => fs::remove_dir_all(dir).unwrap(),
                 "files deleted, folder kept" => {
-                    for e in fs::read_dir(dir).unwrap() { fs::remove_file(e.unwrap().path()).unwrap(); }
+                    for e in fs::read_dir(dir).unwrap() { let e = e.unwrap().path(); if e.is_dir() { fs::remove_dir_all(e).unwrap() } else { fs::remove_file(e).unwrap() } }
                 }
                 _ => {}
             }
