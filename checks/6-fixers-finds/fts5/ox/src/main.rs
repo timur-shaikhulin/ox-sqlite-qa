@@ -24,7 +24,7 @@ fn positions(l: &mut Library, x: Api, f: Fts, _: Ctx, _: &[Handle<sqlite3_value>
     let (_, mut col, mut off) = l.Fts5ExtensionApi_xPhraseFirst(x, f, 0, it);
     while col >= 0 {
         s += &format!(" {col}.{off}");
-        (col, off) = l.Fts5ExtensionApi_xPhraseNext(x, f, it);
+        l.Fts5ExtensionApi_xPhraseNext(x, f, it, &mut col, &mut off);
     }
     l.free_record(it);
     OUT.lock().unwrap().push_str(&s);
@@ -37,7 +37,7 @@ fn columns(l: &mut Library, x: Api, f: Fts, _: Ctx, _: &[Handle<sqlite3_value>])
     let (_, mut col) = l.Fts5ExtensionApi_xPhraseFirstColumn(x, f, 0, it);
     while col >= 0 {
         s += &format!(" {col}");
-        col = l.Fts5ExtensionApi_xPhraseNextColumn(x, f, it);
+        l.Fts5ExtensionApi_xPhraseNextColumn(x, f, it, &mut col);
     }
     l.free_record(it);
     OUT.lock().unwrap().push_str(&s);

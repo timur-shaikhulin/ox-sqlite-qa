@@ -16,7 +16,7 @@ Quality assurance of ox-sqlite, the Rust crate machine-translated from SQLite. A
 
 ## Labels
 
-`bug` with a likelihood (`likelihood:high`, `medium`, `low`: how likely real users are to hit it) and a category (`wrong-result`, `error-differs`, `crash`, `panic`, `file-differs`, `performance`). `qa-gap`: a check cannot run or the tests are too weak. `regression`: a fixed bug is back. `upstream-ub`: the C behavior is undefined on that input.
+`bug` with a likelihood (`likelihood:high`, `medium`, `low`: how likely real users are to hit it) and a category (`wrong-result`, `error-differs`, `crash`, `panic`, `file-differs`, `performance`). `qa-gap`: a check cannot run or the tests are too weak. `regression`: a fixed bug is back. `upstream-ub`: the C behavior is undefined on that input. `known-limitation`: the owner has accepted the difference; the issue is closed, its reproduction may go on to differ, and it is not reopened.
 
 ## The checks
 
