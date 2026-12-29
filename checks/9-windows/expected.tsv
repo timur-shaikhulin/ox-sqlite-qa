@@ -3,20 +3,20 @@ memory_value_file	177	fixed	in 0.2.25
 memory_rows	177	fixed	in 0.2.25
 memory_cache	177	fixed	in 0.2.25
 memory_index	177	fixed	in 0.2.25
-memory_vacuum	177	open	VACUUM with temp_store=memory runs out of memory at every try (as seen under Wine)
-memory_value_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
-memory_value_file_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
-memory_rows_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
-memory_cache_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
-memory_index_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
-memory_vacuum_beside_7	177	accepted	README: "a single call there cannot use more than is left when it starts"; the second try works
+memory_vacuum	177	fixed	never differed on a real Windows; under Wine it ran out of memory at every try
+memory_value_beside_7	177	accepted	docs/limitations.md: "a single statement cannot use more than is left when it starts"; the second try works
+memory_value_file_beside_7	177	accepted	docs/limitations.md: "a single statement cannot use more than is left when it starts"; the second try works
+memory_rows_beside_7	177	accepted	docs/limitations.md: "a single statement cannot use more than is left when it starts"; the second try works
+memory_cache_beside_7	177	accepted	docs/limitations.md: "a single statement cannot use more than is left when it starts"; the second try works
+memory_index_beside_7	177	accepted	docs/limitations.md: "a single statement cannot use more than is left when it starts"; the second try works
+memory_vacuum_beside_7	177	accepted	docs/limitations.md: "a single statement cannot use more than is left when it starts"; the second try works
 attached_during.ox-c	180	fixed	fixed in 0.2.30; before, the super-journal's name began with /C:/
 attached_during.c-ox	180	fixed	never differed on a real Windows
 attached_during.ox-ox	180	fixed	never differed on a real Windows
 attached_after.ox-c	180	fixed	fixed in 0.2.30; before, the super-journal's name began with /C:/
 attached_after.c-ox	180	fixed	never differed on a real Windows
 attached_after.ox-ox	180	fixed	never differed on a real Windows
-path_japanese_537	182	open	the engine's limit of 512 bytes for a path
+path_japanese_537	182	accepted	docs/limitations.md: "A path of more than about 500 bytes cannot be opened"
 name_backslash	183	fixed	fixed in 0.2.30; before, it gave the engine's own name
 name_forward	183	fixed	fixed in 0.2.30; before, it gave the engine's own name
 name_relative	183	fixed	fixed in 0.2.30; before, it gave the engine's own name

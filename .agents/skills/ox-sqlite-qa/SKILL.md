@@ -42,7 +42,7 @@ Results come back as the artifact `results`: `all.tsv` (`SAME`, `DIFF`, `XDIFF`,
 9. **Merge only when every check of the pull request is green, the merge gate included:** `gh pr merge --squash --delete-branch`. Never merge with a red or pending gate, never use `--admin`, never change the gate or the workflows in the same pull request as a check.
 10. If the goal cannot be reached, do not merge. Leave the pull request open with a comment saying what is missing, or close it. If the check cannot run at all, open an issue labelled `qa-gap` (with a link to the failing CI run), set the row to `blocked #N`, and merge only that bookkeeping.
 
-The gate passes only when: no difference is left untriaged (each one sits in `regressions/N.sql` and issue #N is an open bug), nothing is flaky or broken, every check script exited 0, the body says `Goal reached: yes`, and `Issues:` lists every issue filed (`#12, #13`) or says `none found`.
+The gate passes only when: no difference is left untriaged (each one sits in `regressions/N.sql` and issue #N is an open bug or a known limitation), nothing is flaky or broken, every check script exited 0, the body says `Goal reached: yes`, and `Issues:` lists every issue filed (`#12, #13`) or says `none found`.
 
 ## Hard rules
 
@@ -65,7 +65,7 @@ The gate passes only when: no difference is left untriaged (each one sits in `re
    - **Defaults**: default settings or not (3 defaults, 1 unusual options).
    18 or more is `likelihood:high`, 8 to 17 `likelihood:medium`, below that `likelihood:low`. Data loss, a corrupted file or a wrong result on ordinary data is at least `likelihood:medium`.
 5. **Refute.** Hand only the draft issue and the CI logs to a fresh subagent (or a fresh conversation) whose task is to prove the report wrong: nondeterminism, a version or build-option mismatch, a harness mistake, a duplicate. File only if the refutation fails.
-6. **Deduplicate.** `gh issue list --state all --search "KEYWORDS" --limit 50`. Same bug: comment with the new repro and the CI run link. A closed bug that is back: reopen it and add the label `regression`.
+6. **Deduplicate.** `gh issue list --state all --search "KEYWORDS" --limit 50`. Same bug: comment with the new repro and the CI run link. A closed bug that is back: reopen it and add the label `regression`. A closed issue with the label `known-limitation` is a difference that the owner has accepted (ox-sqlite's `docs/limitations.md` and `docs/ox-rusqlite.md`): do not reopen it, and do not file it again. What goes beyond the documented limit is a new bug.
 7. **File, from CI.** Write the body from `references/issue-template.md` as `candidates/NAME.md`, push, then:
    ```
    gh workflow run file-issue.yml --ref BRANCH \

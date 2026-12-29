@@ -27,7 +27,7 @@ It runs every night, on a manual run (so also for the commit of a release) and o
   | #61 | 32 times | 3.1 to 3.8 (the lead developer called this another matter when closing it) |
   | #198 | 57 times | 2.9 |
   | #203 | 28 times | 2.1 to 3.2 |
-- `accepted` needs a pattern of what may differ. All else counts as `IS BACK`.
+- A bug is accepted as a known limitation (its issue has the label `known-limitation`): set `open` to `accepted`. This needs a pattern of what may differ. All else counts as `IS BACK`. A time has no upper limit there, so read the times that the run prints.
 
 Reproductions for Windows are in `checks/9-windows`.
 
