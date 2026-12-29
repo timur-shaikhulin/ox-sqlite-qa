@@ -22,6 +22,7 @@ s02	checks/6-database-copies/repro/empty-source-loses-page-size.sh	250	fixed
 s02	checks/6-variant-hunt-2/repro/localtime-slow-without-etc-localtime.sh	54	fixed-slow	5
 s02	checks/6-variant-hunt-2/repro/localtime-tz-file-path-is-utc.sh	55	fixed
 s02	checks/6-variant-hunt-2/repro/localtime-tz-summer-time-without-dates-is-utc.sh	53	fixed
+s02	checks/8-real-projects/repro/mimalloc-memory.sh	41	fixed
 s02	checks/8-real-projects/repro/name-to-owned.sh	215	accepted	.*
 s03	checks/6-fixers-finds/repro/aggregate-needs-static.sh	209	accepted	compile_generic_aggregate\t[^\t]*\terror\[E0310\]
 s03	checks/6-fixers-finds/repro/deleted-database-blocks-the-new.sh	207	fixed
@@ -78,6 +79,7 @@ s05	checks/6-variant-hunt-5/repro/session-calls-interrupt.sh	173	fixed
 s05	checks/6-variant-hunt-5/repro/unlock-notify-blob-open-hangs.sh	169	fixed
 s05	checks/6-variant-hunt-5/repro/wait-after-first-row-starts-again.sh	164	fixed
 s05	checks/6-variant-hunt-5/repro/wait-gives-up-its-lock.sh	166	fixed
+s06	checks/8-real-projects/repro/mimalloc-own-tests.sh	41	fixed
 s06	checks/6-hooks-and-sessions/repro/blob-calls-slow.sh	239	accepted	time_blob_(reopen|reopen_read_only|read_8|write_8)\t\d+ ms\t\d+ ms$
 s06	checks/6-hooks-and-sessions/repro/preupdate-hook-slow.sh	235	fixed-slow
 s06	checks/6-variant-hunt-2/repro/interrupt-handle-slows-every-statement.sh	61	fixed-slow	5
@@ -99,7 +101,7 @@ s07	checks/8-real-projects/repro/crash-with-open-database.sh	218	accepted	.*
 s07	checks/8-real-projects/repro/small-reads.sh	223	accepted	.*
 s07	checks/6-folder-and-byte-locks/repro/hot-journal-zero-nsec-mtime-busy.sh	263	accepted	fld_mtime_zero_nsec_recent_hot_journal_zero_busy\t[^\t]*\tr=err\(5\)
 s08	checks/6-fixers-finds/repro/fts5-auxdata-not-readable.sh	161	accepted	auxdata_(read_back|freed_with_clear_1)\t
-s08	checks/6-fixers-finds/repro/fts5-phrase-next.sh	205	open
+s08	checks/6-fixers-finds/repro/fts5-phrase-next.sh	205	fixed
 s08	checks/6-fuzz-and-speed/repro/counts-after-a-refused-write.sh	220	fixed
 s08	checks/6-fuzz-and-speed/repro/reading-rows.sh	219	accepted	time_rows_(integer|text)\t\d+ ms\t\d+ ms$
 s08	checks/6-variant-hunt-4/repro/auto-extension-busy-timeout-kept.sh	119	fixed
