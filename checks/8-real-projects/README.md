@@ -11,6 +11,8 @@ A project without a `Cargo.lock` gets the newest versions of its dependencies in
 
 ## Results
 
+The numbers below are of oxlift 0.2.23. All projects are run again with 0.2.31, the version meant for the release; its numbers replace these.
+
 oxlift 0.2.23 (ox-sqlite `2f9958c`), SQLite 3.55.0, 2026-12-24: run 51673859205, and runs 51676546183 and 51689136090 for the projects with `-locks`.
 
 The times are of all tests, added up. The tests are debug builds, in which ox-sqlite keeps its overflow checks while SQLite's C is optimized, so they overstate the cost of ox-sqlite. See "Speed" for release builds.
