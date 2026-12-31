@@ -6,3 +6,4 @@ ARGS=(-p process_mining --features "ocel-sqlite,extraction-blueprint" --lib --te
 # The modules that use SQLite. Not the tests that read the example logs, which are not in the repository (its CI
 # downloads them); two of these would only print that the file is missing, and pass.
 FILTER='(test(/::ocel_sql::/) or test(/::extraction::(tests|sqlite_provider)::/) or (binary(ocel_format_roundtrips) and test(/sqlite/))) and not test(/::(test_sqlite_ocel|test_sqlite_ocel_export_order|test_sqlite_ocel_round_trip_order|test_sqlite_export_order_management|test_sqlite_export_p2p|sqlite_import_completes_every_stage|path_import_opens_read_only|container_logistics_imports_every_object|objects_only_in_the_object_table_count_as_progress)$/)'
+SYS=0.40.0

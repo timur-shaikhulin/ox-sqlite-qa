@@ -6,3 +6,4 @@ ARGS=(--lib)
 # Only these parts have tests that open the database (the others are parsers,
 # the terminal and SSH sessions).
 FILTER='test(/^(storage|service|process|app|component)::/)'
+OLD_API=1

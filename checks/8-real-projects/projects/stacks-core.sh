@@ -13,3 +13,4 @@ FILTER='package(stacks-marf)
   or (package(stackslib) and test(/^clarity_vm::(clarity|special|tests::(ast|smoke|epoch_switch|events|forking|ephemeral))::/))
   or (package(stackslib) and test(/^net::(db|atlas|stackerdb::tests::db)::/))'
 TIMEOUT=300
+OLD_API=1

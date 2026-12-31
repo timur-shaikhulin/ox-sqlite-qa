@@ -4,3 +4,4 @@ REPO=kunobi-ninja/kache
 COMMIT=7ece32932e3f41174625d732cd2b22b89cedce75
 TOOLCHAIN=1.100.0
 ARGS=(-p kache-store -p kache-service)
+OLD_API=1

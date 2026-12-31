@@ -5,3 +5,4 @@ COMMIT=6e55b7d0876edce5998c56ef2963e1592e29dcd6
 ARGS=(--features sqlite,bashisms)
 # (the tests of what it paints compare a real terminal's codes)
 ENVIRONMENT=(TERM=xterm-256color)
+OLD_API=1

@@ -9,3 +9,5 @@ TOOLCHAIN=1.97.1
 ARGS=(-p msime-engine -p msime-dict-builder)
 # Not the modules of the engine that use no SQLite: readings, segmentation, the lattice, handwriting, ...
 FILTER='not (package(msime-engine) and (test(/^(japanese|korean|handwriting|vietnamese|tibetan|pinyin|punctuation|ordering|offensive_placement|helpcode|touch|text|time|nine_key_shuangpin)::/) or (test(/^lattice::/) and not test(/^lattice::offensive::/))))'
+SYS=0.41.0
+OLD_API=1

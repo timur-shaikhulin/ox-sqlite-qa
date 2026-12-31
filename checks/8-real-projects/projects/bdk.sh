@@ -6,3 +6,4 @@ ARGS=(-p bdk_chain --features rusqlite --lib --test test_rusqlite_impl)
 FILTER='test(/rusqlite_impl::/) or binary(test_rusqlite_impl)'
 # (these tests start no bitcoind and no electrs, which the test helper's build would download)
 ENVIRONMENT=(BITCOIND_SKIP_DOWNLOAD=1 ELECTRSD_SKIP_DOWNLOAD=1)
+OLD_API=1

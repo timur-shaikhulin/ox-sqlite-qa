@@ -8,3 +8,5 @@ ARGS=(-p nu -p nu-command -p nu-cli)
 FILTER='(package(nu-command) and test(/sqlite|database::|stor::|query::db|binary_operator_comparison|where_::contains_operator/)) or (package(nu-cli) and test(/history/))'
 # (as in the project's CI: the tests do not call cargo to build nu once more)
 ENVIRONMENT=(NU_TEST_SKIP_DEPS_BUILD=true)
+OLD_API_DEPS=("registry/src/*/reedline-0.54.0")
+OLD_API=1

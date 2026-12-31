@@ -9,3 +9,4 @@ SUBMODULES=1
 ARGS=(-p anki)
 # (the project's build downloads a protoc into out/)
 ENVIRONMENT=(PROTOC=/usr/bin/protoc)
+OLD_API=1

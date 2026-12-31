@@ -5,3 +5,4 @@ APT="clang libclang-dev pkg-config yasm libavutil-dev libavcodec-dev libavformat
 ARGS=(--lib --features library)
 # The other modules decode and analyse songs, without SQLite
 FILTER='test(/^library::/)'
+OLD_API=1

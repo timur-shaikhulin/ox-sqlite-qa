@@ -7,3 +7,4 @@ ARGS=(-p rustgis-data --lib --test integration)
 # The modules that open SQLite databases, and what reads and writes GeoPackages through them; the other
 # tests of the library are about formats that have nothing to do with SQLite
 FILTER='test(/gpkg|geopackage|mbtiles|sqlite|spill|open_guard/) or test(/^source::(tests|shp)::/) or test(/^export::tests::/) or test(/planetary_crs|extent_query_properties|view_memory/)'
+OLD_API=1

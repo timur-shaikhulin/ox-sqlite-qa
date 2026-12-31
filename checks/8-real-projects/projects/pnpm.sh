@@ -10,3 +10,4 @@ ENVIRONMENT=(LIBSQLITE3_SYS_USE_PKG_CONFIG=1)
 prepare() { # the direct dependency on libsqlite3-sys has no use beside ox-rusqlite, and the project's lint refuses such ones
   sed -i 's/^unused_dependencies = "deny"/unused_dependencies = "allow"/' Cargo.toml
 }
+SYS=0.40.0

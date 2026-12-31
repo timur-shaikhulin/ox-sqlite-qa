@@ -4,7 +4,7 @@
 # One shard is one project (projects/NAME.sh, a pinned commit). Its rusqlite is
 # replaced by a stand-in crate of the same name and version line
 # (standin.py), which only passes on another crate's items:
-#   orig  rusqlite 0.43.0 (the version ox-rusqlite follows) over the original
+#   orig  rusqlite 0.44.0 (the version ox-rusqlite follows) over the original
 #         SQLite of this repository, or another version (ORIG_RUSQLITE)
 #   ox    ox-rusqlite
 # The project's code is the same on both sides, and so is the stand-in: what
@@ -34,9 +34,13 @@ REPO="" COMMIT="" TOOLCHAIN=1.101.0 APT="" SUBMODULES=0
 DIR=.                    # the workspace to test, inside the repository
 ARGS=()                  # which packages, features and tests (cargo nextest run)
 FILTER=""                # a nextest filter expression
-ORIG_RUSQLITE=0.43.0     # rusqlite's version on the original's side
+ORIG_RUSQLITE=0.44.0     # rusqlite's version on the original's side
 BASE=""                  # the project this one is a variant of, whose patches it needs too
 OX_FEATURES=""           # features of ox-rusqlite that rusqlite does not have (byte_range_locks)
+OLD_API=0                # 1: written for rusqlite 0.43 or older; old_api.py rewrites it, for both sides
+OLD_API_DEPS=()          # the same for these dependencies: folders in cargo's home, as patterns
+ARRAY=""                 # by-reference: the original takes a list for rarray() that way too (standin.py)
+SYS=""                   # a number for the original's libsqlite3-sys (standin.py)
 THREADS=""               # tests at a time (default: one for each core)
 TIMEOUT=60               # a test is slow after so many seconds and stopped after three times that
 ROUNDS=2
@@ -46,6 +50,7 @@ ENVIRONMENT=()           # NAME=VALUE for building and testing
   bash "$here/repro/$SHARD.sh" 2>&1 | tee "$RESULTS_DIR/summary.md" || true
   exit 0
 }
+prepare_deps() { :; }    # runs once in cargo's home, after OLD_API_DEPS
 prepare() { :; }         # runs once in the repository, before it is copied for each engine
 . "$here/projects/$SHARD.sh"
 [ -n "$REPO" ] && [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "projects/$SHARD.sh names no repository or no full commit"; exit 1; }
@@ -61,6 +66,7 @@ crates=$(realpath "$oxsrc/$(dirname "$OX_CRATE_DIR")")
 cp "$root/build/orig/libsqlite3_orig.a" "$work/lib/libsqlite3.a"
 cp -r "$crates" "$work/ox-crates"
 cp "$here/standin.py" "$work/tools/"
+[ "$OLD_API" = 0 ] || cp "$here"/old_api.* "$work/tools/"
 
 if [ -n "$APT" ]; then sudo -n apt-get update -qq || true; sudo -n apt-get install -y -qq $APT >/dev/null; fi
 curl -sSfL --retry 5 https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-unknown-linux-gnu.tar.gz | tar xz -C "$work/bin"
@@ -103,6 +109,7 @@ for p in ${BASE:+"$here/projects/$BASE".*.patch} "$here/projects/$SHARD".*.patch
   as git -C src apply - <"$p"
 done
 ( cd src && as bash -euc "$(declare -f prepare); prepare" )
+[ "$OLD_API" = 0 ] || as python3 -I "$work/tools/old_api.py" src
 
 engine_setup() { # ENGINE: a copy of the project whose rusqlite is the stand-in
   local inner
@@ -113,7 +120,7 @@ engine_setup() { # ENGINE: a copy of the project whose rusqlite is the stand-in
   # (the settings are in a folder above the project: cargo gives no --config to nextest)
   as mkdir "$1" && as cp -r src "$1/project" && cd "$work/$1/project/$DIR" \
     && { [ -f Cargo.lock ] || as cargo generate-lockfile; } \
-    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" $OX_FEATURES
+    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" ${SYS:+"sys=$SYS"} ${ARRAY:+"array=$ARRAY"} $OX_FEATURES
 }
 cargo_in() { # ENGINE SECONDS COMMAND...: cargo with the stand-in in place
   local e=$1 limit=$2; shift 2
@@ -126,6 +133,11 @@ for e in orig ox; do
     tail -60 "$RESULTS_DIR/setup-$e.log"; echo "the stand-in for $e was not made"; exit 1
   fi
   cat "$RESULTS_DIR/setup-$e.log"
+  if [ $e = orig ] && [ ${#OLD_API_DEPS[@]} != 0 ]; then # (both sides use the same cargo home)
+    cargo_in $e 1800 fetch
+    for d in "${OLD_API_DEPS[@]}"; do as bash -c 'python3 -I "$1" $2' - "$work/tools/old_api.py" "$work/cargo/$d"; done
+    ( cd cargo && as bash -euc "$(declare -f prepare_deps); prepare_deps" )
+  fi
   begin=$SECONDS log="$RESULTS_DIR/build-$e.log"
   if cargo_in $e 7200 nextest run ${ARGS[@]+"${ARGS[@]}"} --no-run >"$log" 2>&1; then
     tail -3 "$log"; echo "built in $((SECONDS - begin)) s"
