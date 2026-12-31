@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cases.sh OUT CASE...: builds the probe with rusqlite 0.43.0 over the original
+# cases.sh OUT CASE...: builds the probe with rusqlite 0.44.0 over the original
 # SQLite, with ox-rusqlite and with ox-rusqlite's feature byte_range_locks, and
 # runs each case twice with the first two. Adds a line to OUT for each:
 #   SAME|DIFF|FLAKY <TAB> case <TAB> original <TAB> ox-sqlite
@@ -27,7 +27,7 @@ build() { # ENGINE DEPENDENCY
     RUSTFLAGS="-C link-arg=-lm" CARGO_TARGET_DIR="$work/target-$1" \
     cargo build -q --release --manifest-path "$work/$1/Cargo.toml" || { echo "does not build: $1"; exit 1; }
 }
-build orig 'version = "=0.43.0"'
+build orig 'version = "=0.44.0"'
 build ox "package = \"ox-rusqlite\", path = \"$ox_rusqlite\""
 build locks "package = \"ox-rusqlite\", path = \"$ox_rusqlite\", features = [\"byte_range_locks\"]"
 

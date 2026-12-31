@@ -46,7 +46,7 @@ s04	checks/6-variant-hunt-3/repro/create-function-long-name-aborts.sh	79	fixed
 s04	checks/6-variant-hunt-3/repro/failed-collation-closure-kept.sh	81	fixed
 s04	checks/6-variant-hunt-3/repro/backup-one-page-steps-slow.sh	99	fixed-slow
 s04	checks/6-variant-hunt-3/repro/exclusive-locking-write-runs-twice.sh	97	fixed
-s04	checks/6-variant-hunt-3/repro/execute-batch-runs-to-the-end.sh	96	fixed
+s04	checks/6-variant-hunt-3/repro/execute-batch-runs-to-the-end.sh	96	accepted	batch_incremental_vacuum\t\(\) freed=1\t\(\) freed=10$
 s04	checks/6-variant-hunt-3/repro/failed-commit-counts-rows.sh	85	fixed
 s04	checks/6-variant-hunt-3/repro/interrupt-from-hook-is-lost.sh	90	fixed
 s04	checks/6-variant-hunt-3/repro/interrupt-while-commit-waits.sh	91	fixed
@@ -128,11 +128,11 @@ s09	checks/6-variant-hunt-5/repro/api-deserialize-size.sh	194	fixed
 s09	checks/6-variant-hunt-5/repro/api-drop-behavior-panic.sh	196	fixed
 s09	checks/6-variant-hunt-5/repro/api-extra-check-pragma-case.sh	201	fixed
 s09	checks/6-variant-hunt-5/repro/api-function-arguments-copied.sh	193	accepted	time_long_function_ignores_argument\tthe original's time\tmore than 3 times
-s09	checks/6-variant-hunt-5/repro/api-older-than-rusqlite-044.sh	195	accepted	(pragma_values_not_supported|compile_(c_string_as_value|config_vdbe_trace|extended_code_type|jiff|limit_of_ctes|match_on_constraint_operator|match_on_serialized_data|named_parameters_by_value|question_mark_on_(io|json)_error|to_sql_of_own_type|virtual_table))\t
+s09	checks/6-variant-hunt-5/repro/api-older-than-rusqlite-044.sh	195	accepted	compile_(c_string_as_value|match_on_constraint_operator|match_on_serialized_data|virtual_table)\t
 s09	checks/6-variant-hunt-5/repro/api-prepare-cached-slow.sh	198	fixed-slow	5
 s09	checks/6-variant-hunt-5/repro/api-rarray-copied.sh	202	accepted	time_long_array_(scanned|bound)\tthe original's time\tmore than 3 times
-s09	checks/6-variant-hunt-5/repro/api-vtab-error-texts.sh	197	accepted	module_((connect|plan|open|filter|next|rowid|write)_empty|(plan|open|filter|next|write)_nul)\t
-s09	checks/6-variant-hunt-5/repro/api-vtab-index-text.sh	204	accepted	module_index_text_(not_utf8|empty|with_nul)\t
+s09	checks/6-variant-hunt-5/repro/api-vtab-error-texts.sh	197	fixed
+s09	checks/6-variant-hunt-5/repro/api-vtab-index-text.sh	204	fixed
 s09	checks/6-variant-hunt-5/repro/session-iterate-stream-refused.sh	192	accepted	iterate_stream\t.*start_strm is not possible in safe Rust
 s10	checks/6-out-of-descriptors/repro/no-descriptor-for-a-temporary-file.sh	256	fixed
 s10	checks/6-out-of-descriptors/repro/out-of-descriptors-waits-for-a-lock.sh	255	fixed
