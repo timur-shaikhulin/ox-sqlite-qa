@@ -6,13 +6,15 @@ Three things changed in 0.44 that many projects use:
     ToSqlOutput (the stand-in has that type, see standin.py), and that is assigned.
   - x.to_sql() without an argument becomes x.to_sql_late(), of a trait of the
     stand-in, which gives a ToSqlOutput that asks x when it is bound.
-  - ffi::Error::extended_code is a NonZeroI32: reading it becomes .extended_code.get().
+  - ffi::Error::extended_code is a NonZeroI32: reading it becomes .extended_code.get(),
+    and a constant given to it NonZeroI32::new(..).unwrap().
 Both engines get the same code. Prints what was changed.
 """
 import pathlib, re, sys
 
 HEAD = re.compile(r"fn\s+to_sql\s*(<[^>]*>)?\s*\(\s*&\s*('\w+\s+)?self\s*,?\s*\)\s*->\s*((?:[^{};]|::)*?ToSqlOutput\b[^{};]*?)\s*\{")
 CALL = re.compile(r"\.to_sql\(\s*\)")
+LITERAL = re.compile(r"(\bextended_code:\s*)((?:\w+::)*SQLITE_\w+|\d+)(\s*,)(?!\s*\.\.)")
 CODE = re.compile(r"\.extended_code\b(?!\s*(?:=[^=>]|\(|\.get\(\)))")
 
 
@@ -53,14 +55,16 @@ def rewrite(s):
     n = [0, 0, 0]
     # The calls first: their scope needs a `use`, in the function around them
     places, braces = set(), tokens(s)
-    for m in CALL.finditer(s):
+    # (a file without the name ToSql calls a to_sql of its own)
+    calls = [m for m in CALL.finditer(s) if re.search(r"\bToSql\b", s)]
+    for m in calls:
         p = body_of(s, braces, m.start())
         if p is not None:
             places.add(p)
             n[1] += 1
     if places:
         edits = [(p, p, " #[allow(unused_imports)] use rusqlite::types::ToSqlLate as _; ") for p in places]
-        edits += [(m.start(), m.end(), ".to_sql_late()") for m in CALL.finditer(s) if body_of(s, braces, m.start()) is not None]
+        edits += [(m.start(), m.end(), ".to_sql_late()") for m in calls if body_of(s, braces, m.start()) is not None]
         for a, b, text in sorted(edits, reverse=True):
             s = s[:a] + text + s[b:]
     at = 0
@@ -74,6 +78,8 @@ def rewrite(s):
         at = m.start() + len(new)
         n[0] += 1
     s, n[2] = CODE.subn(".extended_code.get()", s)
+    s, literals = LITERAL.subn(r"\1std::num::NonZeroI32::new(\2).unwrap()\3", s)
+    n[2] += literals
     return s, n
 
 

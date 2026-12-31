@@ -25,6 +25,25 @@ pub mod types {
         }
     }
 
+    impl ToSqlOutput<'_> {
+        /// The value as SQLite has it
+        fn value(&self) -> Value {
+            inner::Connection::open_in_memory().unwrap().query_row("SELECT ?1", [self], |r| r.get(0)).unwrap()
+        }
+    }
+
+    impl PartialEq for ToSqlOutput<'_> {
+        fn eq(&self, other: &Self) -> bool {
+            self.value() == other.value()
+        }
+    }
+
+    impl std::fmt::Debug for ToSqlOutput<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.value().fmt(f)
+        }
+    }
+
     impl ToSql for ToSqlOutput<'_> {
         fn to_sql(&self, to: Assign<'_>) -> Result<()> {
             self.assign(to)

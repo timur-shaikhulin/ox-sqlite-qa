@@ -6,3 +6,4 @@ ARGS=(-p zcash_client_sqlite --all-features)
 ENVIRONMENT=(RAYON_NUM_THREADS=2)
 TIMEOUT=120
 OLD_API=1
+ARRAY=by-reference

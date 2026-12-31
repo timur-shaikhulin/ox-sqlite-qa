@@ -39,6 +39,7 @@ BASE=""                  # the project this one is a variant of, whose patches i
 OX_FEATURES=""           # features of ox-rusqlite that rusqlite does not have (byte_range_locks)
 OLD_API=0                # 1: written for rusqlite 0.43 or older; old_api.py rewrites it, for both sides
 OLD_API_DEPS=()          # the same for these dependencies: folders in cargo's home, as patterns
+ARRAY=""                 # by-reference: the original takes a list for rarray() that way too (standin.py)
 SYS=""                   # a number for the original's libsqlite3-sys (standin.py)
 THREADS=""               # tests at a time (default: one for each core)
 TIMEOUT=60               # a test is slow after so many seconds and stopped after three times that
@@ -49,6 +50,7 @@ ENVIRONMENT=()           # NAME=VALUE for building and testing
   bash "$here/repro/$SHARD.sh" 2>&1 | tee "$RESULTS_DIR/summary.md" || true
   exit 0
 }
+prepare_deps() { :; }    # runs once in cargo's home, after OLD_API_DEPS
 prepare() { :; }         # runs once in the repository, before it is copied for each engine
 . "$here/projects/$SHARD.sh"
 [ -n "$REPO" ] && [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "projects/$SHARD.sh names no repository or no full commit"; exit 1; }
@@ -118,7 +120,7 @@ engine_setup() { # ENGINE: a copy of the project whose rusqlite is the stand-in
   # (the settings are in a folder above the project: cargo gives no --config to nextest)
   as mkdir "$1" && as cp -r src "$1/project" && cd "$work/$1/project/$DIR" \
     && { [ -f Cargo.lock ] || as cargo generate-lockfile; } \
-    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" ${SYS:+"sys=$SYS"} $OX_FEATURES
+    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" ${SYS:+"sys=$SYS"} ${ARRAY:+"array=$ARRAY"} $OX_FEATURES
 }
 cargo_in() { # ENGINE SECONDS COMMAND...: cargo with the stand-in in place
   local e=$1 limit=$2; shift 2
@@ -134,6 +136,7 @@ for e in orig ox; do
   if [ $e = orig ] && [ ${#OLD_API_DEPS[@]} != 0 ]; then # (both sides use the same cargo home)
     cargo_in $e 1800 fetch
     for d in "${OLD_API_DEPS[@]}"; do as bash -c 'python3 -I "$1" $2' - "$work/tools/old_api.py" "$work/cargo/$d"; done
+    ( cd cargo && as bash -euc "$(declare -f prepare_deps); prepare_deps" )
   fi
   begin=$SECONDS log="$RESULTS_DIR/build-$e.log"
   if cargo_in $e 7200 nextest run ${ARGS[@]+"${ARGS[@]}"} --no-run >"$log" 2>&1; then

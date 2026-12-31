@@ -7,3 +7,4 @@ APT="clang lld cmake pkg-config libudev-dev libssl-dev libpam0g-dev libsystemd-d
 # of a running server (kanidmd_testkit, resolver_common/tests): each process
 # would look for a free port from 18080 on, and they would take each other's.
 ARGS=(-p kanidmd_lib -p sparkle_resolver_common --lib)
+ARRAY=by-reference

@@ -1,4 +1,4 @@
-"""standin.py orig|ox version:V|path:DIR OUT CONFIG [sys=V] [FEATURE...]   (in the folder of the project's Cargo.lock)
+"""standin.py orig|ox version:V|path:DIR OUT CONFIG [sys=V] [array=by-reference] [FEATURE...]   (in the folder of the project's Cargo.lock)
 
 Makes OUT/VERSION/, a crate named rusqlite that passes on every item of the
 inner crate, for each version of rusqlite in the project's Cargo.lock, and
@@ -17,6 +17,11 @@ sys=V: the original's libsqlite3-sys gets the number V, for a project with
 another crate that needs an older one (only one can be linked), and loses what
 it needs for WebAssembly. The SQLite linked is the same.
 
+array=by-reference: rusqlite 0.44.0 refuses the list of its rarray() as a
+parameter given by reference (PointerMustBePassedByValue), as params! gives
+it; 0.43 and ox-rusqlite take it. The original's side takes it too then, so
+that the tests get as far as the engine.
+
 With old_api.rs beside this script the stand-in also has what rusqlite dropped in 0.44.
 """
 import json, os, pathlib, re, subprocess, sys, tomllib, urllib.request, io, tarfile
@@ -24,7 +29,7 @@ import json, os, pathlib, re, subprocess, sys, tomllib, urllib.request, io, tarf
 engine, inner, out, config_file = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4])
 extra = sys.argv[5:]
 sys_version = next((x[4:] for x in extra if x.startswith("sys=")), None) if engine == "orig" else None
-own_features = [x for x in extra if not x.startswith("sys=")] if engine == "ox" else []
+own_features = [x for x in extra if "=" not in x] if engine == "ox" else []
 old_api = pathlib.Path(__file__).with_name("old_api.rs")
 kind, _, where = inner.partition(":")
 
@@ -111,6 +116,13 @@ for version in versions:
     config.append(f'rusqlite-{version.replace(".", "-")} = {{ package = "rusqlite", path = "{folder}" }}')
     print(f"{engine}: rusqlite {version} -> {inner.replace(where, os.path.basename(where))}"
           + (f"; features without an effect: {', '.join(unknown)}" if unknown else ""))
+if engine == "orig" and "array=by-reference" in extra:
+    f = out / "published" / f"rusqlite-{where}" / "src/vtab/array.rs"
+    s, n = re.subn(r"fn to_sql\(&self, _: Assign\) -> Result<\(\)> \{\s*Err\([^)]*PointerMustBePassedByValue\)\s*\}", "fn to_sql(&self, a: Assign) -> Result<()> { self.clone().into_sql(a) }", f.read_text())
+    if n != 1:
+        raise SystemExit("rusqlite's array is not as expected")
+    f.write_text(s)
+    print("orig: an array may be given by reference")
 if sys_version:
     needed = re.search(r'\[dependencies\.libsqlite3-sys\]\nversion = "([^"]+)"', (out / f"published/rusqlite-{where}/Cargo.toml").read_text())[1]
     published(needed, unpack=out / "published", crate="libsqlite3-sys")
