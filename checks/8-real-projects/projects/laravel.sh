@@ -8,3 +8,4 @@ APT=sqlite3 # (the tests of schema dumps start the command-line program)
 # open SQLite in a small part of their tests only and are left out, for the build.
 ARGS=(--all-features --test database --test queue
   --test model_users --test two_factor --test relation_cycles --test future_depth)
+OLD_API=1

@@ -10,3 +10,4 @@ prepare() {
   sed -i -E '/^    "crates\/(but-gpui|but-ui-gpui|but-tty|gitbutler-tauri)",/d' Cargo.toml
   rm -r crates/but-gpui crates/but-ui-gpui crates/but-tty crates/gitbutler-tauri
 }
+OLD_API=1

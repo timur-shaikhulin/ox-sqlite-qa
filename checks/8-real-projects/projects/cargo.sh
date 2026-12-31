@@ -15,3 +15,4 @@ prepare() {
   mkdir -p "$CARGO_HOME/bin"
   ln -sf "$(command -v rustup)" "$CARGO_HOME/bin/cargo"
 }
+OLD_API=1

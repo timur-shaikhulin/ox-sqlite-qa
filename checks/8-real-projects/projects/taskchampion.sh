@@ -7,3 +7,4 @@ ARGS=(-p taskchampion)
 FILTER='not binary(/^(aws|gcp|sync-server)-tls$/)'
 # The SQLite library of the check is not built for shared libraries, and no test needs one.
 prepare() { sed -i 's/crate-type = \["cdylib", "rlib"\]/crate-type = ["rlib"]/' Cargo.toml; }
+OLD_API=1

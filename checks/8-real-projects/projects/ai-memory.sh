@@ -5,3 +5,4 @@ TOOLCHAIN=1.95.0
 # the crates that work on the store; not the command line, whose 3500 tests hardly use it.
 # The project's default filter skips the slow tests, its CI runs them.
 ARGS=(-p ai-memory-store -p ai-memory-wiki -p ai-memory-mcp -p ai-memory-consolidate -p ai-memory-hooks -p ai-memory-web --ignore-default-filter)
+OLD_API=1

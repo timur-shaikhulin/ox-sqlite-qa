@@ -10,3 +10,5 @@ ARGS=(-p tests -p toasty --test sqlite --test sqlite_pragma --test capability_di
   --test pool_sweep --test migration_crlf --test worker_gone_no_panic)
 # The project's CI builds with one job: the suite's code takes much memory.
 ENVIRONMENT=(CARGO_BUILD_JOBS=2)
+SYS=0.40.0
+OLD_API=1

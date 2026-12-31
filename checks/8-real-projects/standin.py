@@ -1,4 +1,4 @@
-"""standin.py orig|ox version:V|path:DIR OUT CONFIG [FEATURE...]   (in the folder of the project's Cargo.lock)
+"""standin.py orig|ox version:V|path:DIR OUT CONFIG [sys=V] [FEATURE...]   (in the folder of the project's Cargo.lock)
 
 Makes OUT/VERSION/, a crate named rusqlite that passes on every item of the
 inner crate, for each version of rusqlite in the project's Cargo.lock, and
@@ -12,17 +12,26 @@ crate's feature of the same name. "bundled" is "modern_sqlite", since the
 engine is not built by the crate, and what the inner crate does not have is
 accepted and named in the output. FEATURE: one of ox-rusqlite's own to turn
 on (the original's side has none of them).
+
+sys=V: the original's libsqlite3-sys gets the number V, for a project with
+another crate that needs an older one (only one can be linked), and loses what
+it needs for WebAssembly. The SQLite linked is the same.
+
+With old_api.rs beside this script the stand-in also has what rusqlite dropped in 0.44.
 """
 import json, os, pathlib, re, subprocess, sys, tomllib, urllib.request, io, tarfile
 
 engine, inner, out, config_file = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4])
-own_features = sys.argv[5:] if engine == "ox" else []
+extra = sys.argv[5:]
+sys_version = next((x[4:] for x in extra if x.startswith("sys=")), None) if engine == "orig" else None
+own_features = [x for x in extra if not x.startswith("sys=")] if engine == "ox" else []
+old_api = pathlib.Path(__file__).with_name("old_api.rs")
 kind, _, where = inner.partition(":")
 
 
-def published(version, unpack=None):
+def published(version, unpack=None, crate="rusqlite"):
     """The Cargo.toml of a published rusqlite; unpack: also put the crate there."""
-    url = f"https://static.crates.io/crates/rusqlite/rusqlite-{version}.crate"
+    url = f"https://static.crates.io/crates/{crate}/{crate}-{version}.crate"
     request = urllib.request.Request(url, headers={"User-Agent": "generic-client"})
     for attempt in range(5):
         try:
@@ -34,7 +43,7 @@ def published(version, unpack=None):
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         if unpack:
             tar.extractall(unpack, filter="data")
-        return tomllib.loads(tar.extractfile(f"rusqlite-{version}/Cargo.toml").read().decode())
+        return tomllib.loads(tar.extractfile(f"{crate}-{version}/Cargo.toml").read().decode())
 
 
 def features(manifest):
@@ -87,7 +96,7 @@ for version in versions:
         lines.append(f"{json.dumps(f)} = {json.dumps(to)}")
     if not any(l.startswith('"default"') for l in lines):
         lines.append("default = []")
-    (folder / "src/lib.rs").write_text("pub use inner::*;\n")
+    (folder / "src/lib.rs").write_text(old_api.read_text() if old_api.exists() else "pub use inner::*;\n")
     # What older versions always had and 0.38 made optional
     always = [f for f in ("cache", "fallible_uint") if f in inner_features] if tuple(map(int, version.split(".")[:2])) < (0, 38) else []
     if missing := set(own_features) - inner_features:
@@ -102,6 +111,18 @@ for version in versions:
     config.append(f'rusqlite-{version.replace(".", "-")} = {{ package = "rusqlite", path = "{folder}" }}')
     print(f"{engine}: rusqlite {version} -> {inner.replace(where, os.path.basename(where))}"
           + (f"; features without an effect: {', '.join(unknown)}" if unknown else ""))
+if sys_version:
+    needed = re.search(r'\[dependencies\.libsqlite3-sys\]\nversion = "([^"]+)"', (out / f"published/rusqlite-{where}/Cargo.toml").read_text())[1]
+    published(needed, unpack=out / "published", crate="libsqlite3-sys")
+    for name, change in ((f"rusqlite-{where}", lambda s: s.replace(f'[dependencies.libsqlite3-sys]\nversion = "{needed}"', f'[dependencies.libsqlite3-sys]\nversion = "{sys_version}"')),
+                         (f"libsqlite3-sys-{needed}", lambda s: re.sub(r'(?m)^version = "[^"]+"', f'version = "{sys_version}"', s, count=1))):
+        f = out / "published" / name / "Cargo.toml"
+        f.write_text(change(f.read_text()))
+    f = out / "published" / f"libsqlite3-sys-{needed}" / "Cargo.toml"
+    s = re.sub(r"(?ms)^\[[^\n]*sqlite-wasm-rs[^\n]*\]\n.*?(?=^\[|\Z)", "", f.read_text())
+    f.write_text(re.sub(r'\s*"(?:dep:)?sqlite-wasm-rs[^"]*",?', "", s))
+    config.append(f'libsqlite3-sys = {{ path = "{out}/published/libsqlite3-sys-{needed}" }}')
+    print(f"orig: libsqlite3-sys {needed} is numbered {sys_version}")
 # A debug build of a project is what its developers run. The engine in it is
 # built as README.md of ox-sqlite says, since the C code is optimized too.
 config += ["[profile.dev.package.ox-sqlite]", "opt-level = 2", "[profile.dev.package.ox-rusqlite]", "opt-level = 2"] if engine == "ox" else []
@@ -129,7 +150,7 @@ def locked(names):
 def update(version):
     """Puts the stand-in into Cargo.lock. The inner crate's own dependencies may
     need a newer version of a package than the locked one: that one is updated too."""
-    packages, before = [f"rusqlite@{version}"], pathlib.Path("Cargo.lock").read_bytes()
+    packages, before = [f"rusqlite@{version}"] + (["libsqlite3-sys"] if sys_version else []), pathlib.Path("Cargo.lock").read_bytes()
     while True:
         r = subprocess.run(["cargo", "update"] + [x for p in packages for x in ("-p", p)], capture_output=True, text=True)
         old = re.findall(r"previously selected package `(\S+) v([^`\s]+)", r.stderr)

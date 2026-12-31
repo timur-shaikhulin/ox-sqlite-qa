@@ -7,3 +7,4 @@ ARGS=(-p slashing_protection)
 TIMEOUT=120
 # tests/interop.rs would fetch the standard test vectors with make in each round
 prepare() { make -C validator_client/slashing_protection; }
+OLD_API=1
