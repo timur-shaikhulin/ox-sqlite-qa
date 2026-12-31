@@ -29,6 +29,7 @@ It runs every night, on a manual run (so also for the commit of a release) and o
   | #203 | 28 times | 2.1 to 3.2 |
 - A bug is accepted as a known limitation (its issue has the label `known-limitation`): set `open` to `accepted`. This needs a pattern of what may differ. All else counts as `IS BACK`. A time has no upper limit there, so read the times that the run prints.
 - Five accepted scripts have the pattern `.*`, for #215, #216, #218, #222 and #223 (each is a program of its own, with one line as its result): any difference of them passes, also a new one. Read what they print. Holding #216 to its known output is still to be done.
+- #96 is accepted for one case: `execute_batch("PRAGMA incremental_vacuum")` frees all pages with ox-rusqlite 0.2 and one page with rusqlite 0.44.0, which repaired that after the release (its #2061).
 
 Reproductions for Windows are in `checks/9-windows`.
 

@@ -205,21 +205,21 @@ fn cursor() -> Result<Cursor> {
 #[cfg(feature = "ox")]
 impl VTab for Tab {
     type Aux = ();
-    type Cursor = Cursor;
+    type Cursor<'a> = Cursor;
     fn connect(
         _: &mut VTabConnection<'_>,
         _: Option<&()>,
-        _: &[u8],
-        _: &[u8],
-        _: &[u8],
-        _: &[&[u8]],
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &[&str],
     ) -> Result<(Cow<'static, CStr>, Self)> {
         table()
     }
     fn best_index(&self, _: &mut IndexInfo) -> Result<bool> {
         Ok(true)
     }
-    fn open(&mut self) -> Result<Cursor> {
+    fn open(&self) -> Result<Cursor> {
         cursor()
     }
 }
@@ -249,9 +249,6 @@ unsafe impl VTab for Tab {
     }
 }
 
-#[cfg(feature = "ox")]
-type IndexText<'a> = Option<&'a str>;
-#[cfg(not(feature = "ox"))]
 type IndexText<'a> = Option<&'a CStr>;
 
 macro_rules! cursor_methods {

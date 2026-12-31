@@ -1,6 +1,6 @@
 # ox-rusqlite on a real Windows
 
-The other checks run on Linux. This one runs on a Windows runner (`RUNNER`), every night and on a manual run (`NIGHTLY`), and compares ox-rusqlite with rusqlite 0.43.0 over SQLite's C, which uses its usual Windows VFS `win32`.
+The other checks run on Linux. This one runs on a Windows runner (`RUNNER`), every night and on a manual run (`NIGHTLY`), and compares ox-rusqlite with rusqlite 0.44.0 over SQLite's C, which uses its usual Windows VFS `win32`.
 
 Both are the same version of SQLite. rusqlite's `bundled` brings another one, so `run.sh` puts the source of the version that ox-sqlite translates (`ci/versions.env`) into the crate `libsqlite3-sys` 0.40.0 before it builds. It asks both engines for `sqlite_version()` and stops if they differ.
 

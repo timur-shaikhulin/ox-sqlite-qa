@@ -18,7 +18,7 @@ pub fn did<T>(r: Result<T>) -> String {
 }
 
 pub fn why(e: Error) -> String {
-    let code = e.sqlite_error().map_or(0, |e| e.extended_code);
+    let code = e.sqlite_error().map_or(0, |e| e.extended_code.get());
     format!("error {code} ({e})")
 }
 
