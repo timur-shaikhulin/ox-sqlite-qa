@@ -122,7 +122,7 @@ impl Drop for C {
 
 fn xerr(e: &ox_rusqlite::Error) -> String {
     match e.source().and_then(|s| s.downcast_ref::<ox_rusqlite::ffi::Error>()) {
-        Some(f) => format!("err {}", f.extended_code & 0xff),
+        Some(f) => format!("err {}", f.extended_code.get() & 0xff),
         None => format!("error {e}"),
     }
 }

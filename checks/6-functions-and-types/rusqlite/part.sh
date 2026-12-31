@@ -36,7 +36,7 @@ declare -A dep_main dep_jiff dep_extra flags
 dep_main[orig]="rusqlite = { version = \"=0.44.0\", features = [$main_features] }"
 dep_main[ox]="rusqlite = { package = \"ox-rusqlite\", path = \"$ox_rusqlite\", features = [$main_features] }"
 dep_jiff[orig]='jiff = { version = "1", default-features = false, features = ["std"] }'
-dep_jiff[ox]='jiff = { version = "0.2", default-features = false, features = ["std"] }'
+dep_jiff[ox]='jiff = { version = "1", default-features = false, features = ["std"] }'
 dep_extra[orig]="rusqlite = { version = \"=0.44.0\", features = [$extra_features] }"
 dep_extra[ox]="rusqlite = { package = \"ox-rusqlite\", path = \"$ox_rusqlite\", features = [$extra_features] }"
 flags[orig]="-C link-arg=-lm -C link-arg=-lpthread -C link-arg=-ldl"

@@ -11,7 +11,7 @@ work="$root/build/9-windows"
 dir='C:\qawin' # (short: the paths of #182 are made in it)
 
 # CASE.WRITER-READER: the engines of the processes a case starts, ox-ox if not said
-#   c       rusqlite 0.43.0, SQLite's C with its VFS win32
+#   c       rusqlite 0.44.0, SQLite's C with its VFS win32
 #   ox      ox-rusqlite as it is by default
 #   unix    ox-rusqlite, the file opened with ?vfs=unix: its documented way to share a file
 #   locks   ox-rusqlite with the feature byte_range_locks
@@ -68,7 +68,7 @@ ox=$(cygpath -m "$("$root/ci/fetch_ox_src.sh")")/crates/ox-rusqlite
 engines="c ox"
 get_c || stop "cannot get SQLite's C"
 build c target-c <<EOF || stop "rusqlite does not build"
-rusqlite = { version = "=0.43.0", features = ["bundled", "backup"] }
+rusqlite = { version = "=0.44.0", features = ["bundled", "backup"] }
 [patch.crates-io]
 libsqlite3-sys = { path = "../$sys" }
 EOF

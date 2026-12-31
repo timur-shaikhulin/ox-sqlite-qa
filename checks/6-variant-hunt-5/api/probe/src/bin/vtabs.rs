@@ -246,21 +246,21 @@ fn cursor(mode: &str) -> Result<Cursor> {
 #[cfg(feature = "ox")]
 impl VTab for Tab {
     type Aux = String;
-    type Cursor = Cursor;
+    type Cursor<'a> = Cursor;
     fn connect(
         _: &mut VTabConnection<'_>,
         aux: Option<&String>,
-        _: &[u8],
-        _: &[u8],
-        _: &[u8],
-        _: &[&[u8]],
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &[&str],
     ) -> Result<(Cow<'static, CStr>, Self)> {
         table(aux)
     }
     fn best_index(&self, info: &mut IndexInfo) -> Result<bool> {
         plan(&self.mode, info)
     }
-    fn open(&mut self) -> Result<Cursor> {
+    fn open(&self) -> Result<Cursor> {
         cursor(&self.mode)
     }
 }
@@ -292,9 +292,9 @@ unsafe impl VTab for Tab {
 
 #[cfg(feature = "ox")]
 impl VTabCursor for Cursor {
-    fn filter(&mut self, num: c_int, text: Option<&str>, args: &Filters<'_>) -> Result<()> {
+    fn filter(&mut self, num: c_int, text: Option<&CStr>, args: &Filters<'_>) -> Result<()> {
         self.row = 1;
-        filter(&self.mode, num, text.map(|s| s.as_bytes().to_vec()), args)
+        filter(&self.mode, num, text.map(|s| s.to_bytes().to_vec()), args)
     }
     cursor_methods!();
 }

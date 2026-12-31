@@ -1,6 +1,6 @@
 // A table that the program writes itself, in both libraries' ways: ox-rusqlite's
-// traits are safe, get names as bytes and have no borrowed cursor. All that
-// the table does is in Store and Cursor.
+// traits are safe and need no part of the library's in the table. All that the
+// table does is in Store and Cursor.
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::vtab::{
     Context, CreateVTab, Filters, IndexConstraintOp, IndexInfo, Inserts, Module, TransactionVTab, UpdateVTab, Updates, VTab,
@@ -141,15 +141,14 @@ unsafe impl Send for Table {}
 const SCHEMA: &CStr = c"CREATE TABLE x(a, b, c HIDDEN)";
 
 macro_rules! table {
-    ([$($unsafe:tt)?], $name:ty, $text:ty, [$($gat:tt)*], [$($lt:tt)*], [$($mutable:tt)*], $read:expr) => {
+    ($($unsafe:tt)?) => {
         $($unsafe)? impl VTab for Table {
             type Aux = Shared;
-            type Cursor $($gat)* = Cursor;
-            fn connect(_: &mut VTabConnection, aux: Option<&Shared>, _: $name, _: $name, table: $name, args: &[$name]) -> Result<(Cow<'static, CStr>, Self)> {
+            type Cursor<'a> = Cursor;
+            fn connect(_: &mut VTabConnection, aux: Option<&Shared>, _: &str, _: &str, table: &str, args: &[&str]) -> Result<(Cow<'static, CStr>, Self)> {
                 let t = Table::new(aux.expect("the store").clone());
-                let read: fn($name) -> String = $read;
-                t.tell(format!("connect {} {:?}", read(table), args.iter().map(|a| read(a)).collect::<Vec<_>>()));
-                if args.iter().any(|a| read(a) == "bad") {
+                t.tell(format!("connect {} {:?}", table, args));
+                if args.contains(&"bad") {
                     return Err(refused("a bad argument"));
                 }
                 Ok((Cow::Borrowed(SCHEMA), t))
@@ -157,14 +156,14 @@ macro_rules! table {
             fn best_index(&self, info: &mut IndexInfo) -> Result<bool> {
                 self.plan(info)
             }
-            fn open $($lt)* (& $($mutable)* self) -> Result<Cursor> {
+            fn open(&self) -> Result<Cursor> {
                 Ok(self.cursor())
             }
         }
 
         $($unsafe)? impl VTabCursor for Cursor {
-            fn filter(&mut self, plan: c_int, text: Option<$text>, args: &Filters<'_>) -> Result<()> {
-                let text = text.map_or("none".to_string(), |t| String::from_utf8_lossy(t.as_ref_bytes()).into_owned());
+            fn filter(&mut self, plan: c_int, text: Option<&CStr>, args: &Filters<'_>) -> Result<()> {
+                let text = text.map_or("none".to_string(), |t| t.to_string_lossy().into_owned());
                 self.start(plan, &text, args)
             }
             fn next(&mut self) -> Result<()> {
@@ -191,24 +190,10 @@ macro_rules! table {
     };
 }
 
-trait Bytes {
-    fn as_ref_bytes(&self) -> &[u8];
-}
-impl Bytes for &CStr {
-    fn as_ref_bytes(&self) -> &[u8] {
-        self.to_bytes()
-    }
-}
-impl Bytes for &str {
-    fn as_ref_bytes(&self) -> &[u8] {
-        self.as_bytes()
-    }
-}
-
 #[cfg(feature = "original")]
-table!([unsafe], &str, &CStr, [<'a>], [<'a>], ['a], |s| s.to_string());
+table!(unsafe);
 #[cfg(not(feature = "original"))]
-table!([], &[u8], &str, [], [], [mut], |s| String::from_utf8_lossy(s).into_owned());
+table!();
 
 impl CreateVTab for Table {
     const KIND: VTabKind = VTabKind::Default;
