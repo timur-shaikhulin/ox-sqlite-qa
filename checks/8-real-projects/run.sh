@@ -4,7 +4,7 @@
 # One shard is one project (projects/NAME.sh, a pinned commit). Its rusqlite is
 # replaced by a stand-in crate of the same name and version line
 # (standin.py), which only passes on another crate's items:
-#   orig  rusqlite 0.43.0 (the version ox-rusqlite follows) over the original
+#   orig  rusqlite 0.44.0 (the version ox-rusqlite follows) over the original
 #         SQLite of this repository, or another version (ORIG_RUSQLITE)
 #   ox    ox-rusqlite
 # The project's code is the same on both sides, and so is the stand-in: what
@@ -34,7 +34,7 @@ REPO="" COMMIT="" TOOLCHAIN=1.101.0 APT="" SUBMODULES=0
 DIR=.                    # the workspace to test, inside the repository
 ARGS=()                  # which packages, features and tests (cargo nextest run)
 FILTER=""                # a nextest filter expression
-ORIG_RUSQLITE=0.43.0     # rusqlite's version on the original's side
+ORIG_RUSQLITE=0.44.0     # rusqlite's version on the original's side
 BASE=""                  # the project this one is a variant of, whose patches it needs too
 OX_FEATURES=""           # features of ox-rusqlite that rusqlite does not have (byte_range_locks)
 THREADS=""               # tests at a time (default: one for each core)

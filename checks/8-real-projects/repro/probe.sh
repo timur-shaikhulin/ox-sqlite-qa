@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # probe.sh FILE.rs FEATURES [DEPENDENCIES]: builds the program FILE.rs with
-# rusqlite 0.43.0 over the original SQLite 3.55.0 and with ox-rusqlite (under
+# rusqlite 0.44.0 over the original SQLite 3.55.0 and with ox-rusqlite (under
 # the name rusqlite), runs each twice in a new folder and compares what they
 # print. FEATURES: rusqlite's, with commas. DEPENDENCIES: lines for Cargo.toml.
 # A program that does not compile prints the compiler's errors instead.
@@ -19,7 +19,7 @@ for e in orig ox; do
   mkdir -p "$work/$e/src" "$work/run-$e"
   cp "$here/$1" "$work/$e/src/main.rs"
   case $e in
-    orig) crate='version = "=0.43.0"' ;;
+    orig) crate='version = "=0.44.0"' ;;
     ox) crate="package = \"ox-rusqlite\", path = \"$ox_rusqlite\"" ;;
   esac
   printf '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2021"\n[workspace]\n[dependencies]\nrusqlite = { %s, features = [%s] }\n%s\n' \
