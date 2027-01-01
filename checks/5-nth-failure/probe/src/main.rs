@@ -1,5 +1,6 @@
 //! The Nth allocation, read, write, sync or truncate fails, for each N.
-//!   nth sweep BASE OUT KINDS SCENARIOS   (comma separated, or "all")
+//!   nth sweep BASE OUT KINDS SCENARIOS [PLANT]   (comma separated, or "all"; NAME or NAME/JOURNAL)
+//!   nth names BASE
 //!   nth one BASE orig|ox SCENARIO JOURNAL KIND once|stays N
 //!   nth selftest BASE
 //! Each run of an engine is a process of its own (fork), and so is each look at the files.
@@ -122,6 +123,13 @@ fn program(e: &mut dyn Engine, sc: &Scenario, dir: &str, journal: &str, t: &mut 
         if *s == "T" {
             // what a program does: once more
             if !attempt(e, sc, dir, t, said) { attempt(e, sc, dir, t, said); }
+        } else if *s == "R" {
+            for (what, sql) in [("begin", "BEGIN"), ("grow", GROW), ("rollback", "ROLLBACK")] {
+                let rc = e.exec(sql);
+                t.step(said, what, rc);
+                if rc != 0 { break; }
+            }
+            if !e.autocommit() { let rc = e.exec("ROLLBACK"); t.step(said, "rollback", rc); }
         } else {
             let rc = e.exec(s);
             t.step(said, s.split([' ', '(']).next_back().unwrap_or(s).trim_end_matches(')'), rc);
@@ -147,7 +155,11 @@ fn crash(ox: bool, sc: &Scenario, dir: &str) {
         assert_eq!(e.open(&format!("{dir}/db"), false), 0);
         for s in sc.conn { assert_eq!(e.exec(s), 0); }
         assert!(attempt(&mut *e, sc, dir, &mut t, said));
-        for s in ["BEGIN", "UPDATE t SET b=b||'zzzz', a='lost'", "DELETE FROM t WHERE id%3=0"] { assert_eq!(e.exec(s), 0); }
+        // (it has made the file longer, so the recovery has to make it shorter)
+        let long = || fs::metadata(format!("{dir}/db")).unwrap().len();
+        let before = long();
+        for s in ["BEGIN", GROW, "UPDATE t SET b=b||'zzzz', a='lost'", "DELETE FROM t WHERE id%3=0"] { assert_eq!(e.exec(s), 0); }
+        assert!(long() > before || Path::new(&format!("{dir}/db-wal")).exists(), "the file is not longer");
         unsafe { _exit(0) }
     });
     assert_eq!(end, "", "crash: {said}");
@@ -193,6 +205,18 @@ fn judge(ox: bool, sc: &Scenario, dir: &str, st: &States, lo: i64, hi: i64) -> R
     if n < lo { return Err(format!("LOST: a commit that was reported as done is not there: state {n}, must be {lo} to {hi}")); }
     if n > hi { return Err(format!("UNCOMMITTED: a transaction that never got to its commit is there: state {n}, must be {lo} to {hi}")); }
     Ok(n)
+}
+
+/// What a program with SQLite in C says while the journal's folder is there: the codes of reading
+/// and of writing.
+fn another_program(dir: &str) -> String {
+    let (said, end) = child(|said| {
+        let mut e = C::new();
+        let open = e.open(&format!("{dir}/db"), false);
+        let (read, write) = (e.exec("SELECT count(*) FROM c"), e.exec("UPDATE c SET n=n"));
+        said.set(&format!("open {open}, read {read}, write {write}"));
+    });
+    said + &end
 }
 
 /// What ox-sqlite's docs/limitations.md tells who opens the file of a killed program with another
@@ -270,7 +294,7 @@ fn prepare(base: &str, sc: &'static Scenario, journal: &'static str) -> Case {
 }
 
 #[derive(Clone, Default)]
-struct Outcome { count: i64, fired: i64, first: String, trace: String, problems: Vec<String>, memory: i64, folder: bool, late: bool, visible: bool }
+struct Outcome { count: i64, fired: i64, first: String, trace: String, problems: Vec<String>, memory: i64, folder: bool, late: bool, visible: bool, other: String }
 
 type Wrap<'a> = dyn Fn(Box<dyn Engine>) -> Box<dyn Engine> + 'a;
 type Meddle<'a> = dyn Fn(&str) + 'a;
@@ -331,6 +355,7 @@ fn run(c: &Case, w: &str, ox: bool, kind: &str, stay: bool, n: i64, wrap: &Wrap,
         o.trace.replace_range(i..end, "read");
     }
     meddle(&dir);
+    let mut reopened = None;
     o.folder = is_folder(&dir, "db") || is_folder(&dir, "aux.db");
     if ox {
         // The next program is one with ox-sqlite, at the place itself; then SQLite in C looks.
@@ -344,39 +369,90 @@ fn run(c: &Case, w: &str, ox: bool, kind: &str, stay: bool, n: i64, wrap: &Wrap,
         }
         fs::remove_dir_all(&dir).unwrap();
         fs::rename(&snap, &dir).unwrap();
+        if o.folder && (!stay || n % 50 == 0) {
+            let _ = fs::remove_dir_all(&snap);
+            copy_all(Path::new(&dir), Path::new(&snap));
+            o.other = another_program(&snap);
+        }
         as_documented(&dir);
+        reopened = a.ok();
     }
     match judge(false, c.sc, &dir, &c.states, lo, hi) {
         Err(e) => o.problems.push(e),
-        Ok(n) => o.late = n > lo,
+        Ok(n) => {
+            o.late = n > lo;
+            if let Some(r) = reopened { if r != n { o.problems.push(format!("TWO STATES: ox-sqlite makes state {r} of the files, SQLite in C state {n}")); } }
+        }
     }
     o
 }
 
 // ---------------------------------------------------------------- every N
 
+/// "pread db 4@24" -> ("pread", "db", "4@24")
+fn parts(call: &str) -> (&str, &str, &str) {
+    let (rest, at) = call.rsplit_once(' ').unwrap_or((call, ""));
+    let (op, name) = rest.split_once(' ').unwrap_or((rest, ""));
+    (op, name.trim_end_matches(" (deleted)"), at)
+}
+
+/// Reads that ox-sqlite makes and SQLite in C does not, by their exact shape (README.md says what
+/// each is for). When one fails, no result code and no data may change.
+fn extra_read(call: &str) -> bool {
+    let (op, name, at) = parts(call);
+    let of = name.split('/').next().unwrap();
+    op == "pread" && ((at == "4@24" && (name == "db" || name == "aux.db")) || (at == "1@0" && (of.ends_with("-journal") || of.ends_with("-ox-jrn0"))))
+}
+
+/// The 128 bytes that ox-sqlite writes to the -shm file, where C has shared memory.
+fn shm_write(call: &str, course: &str) -> bool {
+    let (op, name, at) = parts(call);
+    op == "pwrite" && name.ends_with("-shm") && at == "128@0" && course.contains(":5386 ")
+}
+
+/// Is the scenario in this journal mode one of `names`: "all", or NAME, or NAME/JOURNAL
+fn wanted(names: &str, sc: &Scenario, journal: &str) -> bool {
+    names.split(',').any(|n| n == "all" || n == sc.name || n.split_once('/') == Some((sc.name, journal)))
+}
+
+/// A line of text for one field of a table.
+fn clean(s: &str) -> String { s.replace(|c: char| c.is_control(), " ") }
+
 /// "pread db-journal/1f-22-6 1024@2048" -> "pread db-journal/#"
 fn general(call: &str) -> String {
-    let name = call.rsplit_once(' ').map_or(call, |c| c.0);
+    let (op, name, _) = parts(call);
+    // temporary files (mostly without a name, else tmp/etilqs_...), and the journal over two files
+    if name.starts_with("tmp/") { return format!("{op} tmp/*"); }
+    if let Some((file, _)) = name.split_once("-mj") { return format!("{op} {file}-mj*"); }
+    let name = format!("{op} {name}");
     name.split_once('/').map_or(name.to_string(), |(a, _)| format!("{a}/#"))
 }
 
-fn sweep(base: &str, out: &str, kinds: &[&str], names: &str) -> bool {
+fn sweep(base: &str, out: &str, kinds: &[&str], names: &str, wrap: &Wrap, meddle: &Meddle) -> bool {
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut bad = 0;
+    for n in names.split(',').filter(|n| !ALL.iter().any(|s| s.journals.iter().any(|j| wanted(n, s, j)))) {
+        println!("HARNESS: there is no scenario {n}");
+        return false;
+    }
+    if kinds.contains(&"alloc") { LOOKASIDE_OFF.store(true, std::sync::atomic::Ordering::Relaxed); }
+    let mut files = String::new();
+    let mut other: BTreeMap<String, i64> = BTreeMap::new();
+    let mut faults = [0i64; 2];
     let mut tsv = String::from("scenario\tjournal\tfault\tthen\tengine\tN_last\truns\tfault_happened\tnot_reached\tno_error_seen\tfailed_commit_is_there\tfolder_left\tmemory_left\tPROBLEMS\tms_each\n");
     let mut notes = String::new();
     let mut silent = String::new();
     let (mut runs, started) = ([0i64; 2], Instant::now());
-    for sc in ALL.iter().filter(|s| names == "all" || names.split(',').any(|n| n == s.name)) {
-        for journal in sc.journals {
+    for sc in ALL {
+        for journal in sc.journals.iter().filter(|j| wanted(names, sc, j)) {
             let c = prepare(base, sc, journal);
+            if kinds.contains(&"alloc") { bad += lookaside(base, &c); }
             for kind in kinds {
                 // how many there are without a fault, twice: the same each time?
                 let w0 = format!("{base}/w0");
                 let total: Vec<i64> = [false, true].iter().map(|ox| {
-                    let a = run(&c, &w0, *ox, kind, false, 0, &plain, &|_| (), false);
-                    let b = run(&c, &w0, *ox, kind, false, 0, &plain, &|_| (), false);
+                    let a = run(&c, &w0, *ox, kind, false, 0, wrap, meddle, false);
+                    let b = run(&c, &w0, *ox, kind, false, 0, wrap, meddle, false);
                     let name = if *ox { "ox" } else { "orig" };
                     for o in [&a, &b] {
                         if !o.problems.is_empty() || o.visible { println!("NO FAULT, {}/{journal} {name}: {} {:?}", sc.name, o.trace, o.problems); bad += 1; }
@@ -395,12 +471,12 @@ fn sweep(base: &str, out: &str, kinds: &[&str], names: &str) -> bool {
                             for ox in [false, true] {
                                 let last = total[ox as usize];
                                 let mut go = |n: i64| {
-                                    let mut o = run(&c, &format!("{base}/w{w}"), ox, kind, stay, n, &plain, &|_| (), false);
+                                    let mut o = run(&c, &format!("{base}/w{w}"), ox, kind, stay, n, wrap, meddle, false);
                                     if !o.problems.is_empty() {
-                                        let again = (0..2).filter(|_| !run(&c, &format!("{base}/w{w}"), ox, kind, stay, n, &plain, &|_| (), false).problems.is_empty()).count();
+                                        let again = (0..2).filter(|_| !run(&c, &format!("{base}/w{w}"), ox, kind, stay, n, wrap, meddle, false).problems.is_empty()).count();
                                         o.problems.push(format!("(again in {again} of 2 more runs)"));
                                     }
-                                    let _ = writeln!(res, "{}\t{n}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", ox as u8, o.fired, o.first, o.trace, o.memory, o.folder, o.late, o.visible, o.problems.join(" | "));
+                                    let _ = writeln!(res, "{}\t{n}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", ox as u8, o.fired, clean(&o.first), clean(&o.trace), o.memory, o.folder, o.late, o.visible, clean(&o.problems.join(" | ")), clean(&o.other));
                                     o.fired > 0
                                 };
                                 (1..=last).filter(|n| *n as usize % workers == w).for_each(|n| { go(n); });
@@ -439,6 +515,8 @@ fn sweep(base: &str, out: &str, kinds: &[&str], names: &str) -> bool {
                         let wrong: Vec<_> = m.values().filter(|f| !f[9].is_empty()).collect();
                         let last = m.values().filter(|f| f[2] != "0").filter_map(|f| f[1].parse::<i64>().ok()).max().unwrap_or(0);
                         runs[ox] += m.len() as i64;
+                        faults[ox] += fired as i64;
+                        for f in m.values().filter(|f| !f[10].is_empty()) { *other.entry(format!("{journal}, {then}: {}", f[10])).or_default() += 1; }
                         let _ = writeln!(tsv, "{}\t{journal}\t{kind}\t{then}\t{name}\t{last}\t{}\t{fired}\t{missed}\t{}\t{}\t{}\t{leaks}\t{}\t{:.1}",
                             sc.name, m.len(), per(8, "false"), per(7, "true"), per(6, "true"), wrong.len(), took * 1000.0 * workers as f64 / (all[0].len() + all[1].len()).max(1) as f64);
                         for f in wrong.iter().take(6) {
@@ -451,7 +529,35 @@ fn sweep(base: &str, out: &str, kinds: &[&str], names: &str) -> bool {
                         for f in m.values().filter(|f| !stay && f[6] == "true").take(5) {
                             println!("FOLDER STAYS {}/{journal}/{kind}/{then} N={} [{}] -- {}", sc.name, f[1], f[3], f[4]);
                         }
-                        if total[ox] == 0 && *kind != "truncate" { println!("HARNESS: {}/{journal}/{kind} {name}: none counted", sc.name); bad += 1; }
+                        if total[ox] == 0 {
+                            let may = *kind == "truncate" && NO_TRUNCATE.contains(&(sc.name, journal)) && total[0] == 0;
+                            if !stay { println!("{}: {}/{journal}/{kind} {name}: none counted", if may { "ZERO (allowed)" } else { "HARNESS" }, sc.name); }
+                            if !may { bad += 1; }
+                        }
+                    }
+                    // a fault that C tells the program of, ox-sqlite has to tell of too
+                    if !stay && ["write", "full", "sync", "truncate"].contains(kind) {
+                        let told = [0, 1].map(|ox| all[ox].values().filter(|f| f[2] != "0" && f[8] == "true").count());
+                        let less = told[1] < told[0];
+                        let _ = writeln!(silent, "{}/{journal}/{kind}\tN with an error\t{}\t{}{}", sc.name, told[0], told[1], if less { "\tFEWER IN OX" } else { "" });
+                        if less { println!("PROBLEM {}/{journal}/{kind}/{then} ox: FEWER ERRORS: {} N gave an error, {} in C", sc.name, told[1], told[0]); bad += 1; }
+                    }
+                    if !stay && *kind != "alloc" {
+                        let mut what: BTreeMap<String, [i64; 2]> = BTreeMap::new();
+                        for ox in [0, 1] {
+                            for f in all[ox].values().filter(|f| f[2] != "0") { what.entry(general(&f[3]).split_once(' ').map_or("?".into(), |p| p.1.to_string())).or_default()[ox] += 1; }
+                        }
+                        let _ = writeln!(files, "{}/{journal}/{kind}\t{}", sc.name, what.iter().map(|(k, n)| format!("{k} {}/{}", n[0], n[1])).collect::<Vec<_>>().join("  "));
+                        // reads whose failure nothing tells of: only those of a known shape may be more than in C
+                        if *kind == "read" {
+                            let quiet = |ox: usize| all[ox].values().filter(|f| f[2] != "0" && f[8] == "false" && !extra_read(&f[3])).collect::<Vec<_>>();
+                            let (c, o) = (quiet(0), quiet(1));
+                            if o.len() > c.len() {
+                                println!("PROBLEM {}/{journal}/{kind}/{then} ox: SILENT READS: {} N, {} in C", sc.name, o.len(), c.len());
+                                for f in o.iter().filter(|f| !c.iter().any(|g| general(&g[3]) == general(&f[3]))) { println!("  N={} [{}]", f[1], f[3]); }
+                                bad += 1;
+                            }
+                        }
                     }
                     // the calls whose failure no program was told of (numbers in them left out)
                     if *kind != "alloc" && !stay {
@@ -463,7 +569,9 @@ fn sweep(base: &str, out: &str, kinds: &[&str], names: &str) -> bool {
                     }
                     // the same answers as SQLite in C? Allocations N by N; the calls on files are not the same
                     // ones, so there: a course that C has with no N
-                    let show = |f: &[String]| format!("{}{}", f[4].trim(), if f[5] == "0" { String::new() } else { format!(" memory left {}", f[5]) });
+                    // (`late`: the failed commit is in the file)
+                    let show = |f: &[String]| format!("{}{}{}", f[4], if f[5] == "0" { String::new() } else { format!("memory left {} ", f[5]) },
+                        if *kind == "alloc" && f[7] == "true" { "the failed commit is there" } else { "" });
                     if *kind == "alloc" {
                         let diff: Vec<_> = all[1].iter().filter(|(n, f)| all[0].get(n).is_none_or(|g| show(g) != show(f))).collect();
                         let _ = writeln!(notes, "{}/{journal}/{kind}/{then}: {} allocations in C, {} in ox; {} of {} N with another course than in C", sc.name, total[0], total[1], diff.len(), all[1].len());
@@ -473,13 +581,16 @@ fn sweep(base: &str, out: &str, kinds: &[&str], names: &str) -> bool {
                         let sets: Vec<BTreeMap<String, i64>> = all.iter().map(|m| m.iter().rev().map(|(n, f)| (show(f), *n)).collect()).collect();
                         let only: Vec<_> = sets[1].iter().filter(|(s, _)| !sets[0].contains_key(*s)).collect();
                         let _ = writeln!(notes, "{}/{journal}/{kind}/{then}: {} calls in C, {} in ox; {} of {} different courses not seen in C", sc.name, total[0], total[1], only.len(), sets[1].len());
-                        for (s, n) in &only {
-                            // calls that SQLite in C does not make (see README.md)
-                            let first = &all[1][n][3];
-                            let silent_read = first.starts_with("pread ") && all[1][n][8] == "false";
-                            let known = silent_read || (first.starts_with("pwrite ") && first.contains("-shm "));
-                            if !known { bad += 1; }
-                            let _ = writeln!(notes, "  {}N={n} [{first}]\n    ox: {s}", if known { "known: " } else { "NEW COURSE: " });
+                        // every N of them: is it one of the calls that SQLite in C does not make?
+                        let mut new: BTreeMap<(bool, String, String), Vec<i64>> = BTreeMap::new();
+                        for (n, f) in all[1].iter().filter(|(_, f)| !sets[0].contains_key(&show(f))) {
+                            let known = (*kind == "read" && f[8] == "false" && extra_read(&f[3])) || (["write", "full"].contains(kind) && shm_write(&f[3], &f[4]));
+                            let (op, _, at) = parts(&f[3]);
+                            new.entry((known, format!("{} {}", general(&f[3]), if known { at } else { op }), show(f))).or_default().push(*n);
+                        }
+                        for ((known, call, course), ns) in new {
+                            if !known { bad += ns.len(); }
+                            let _ = writeln!(notes, "  {}{} N, the first {} [{call}]\n    ox: {course}", if known { "known: " } else { "NEW COURSE: " }, ns.len(), ns[0]);
                         }
                     }
                 }
@@ -489,10 +600,44 @@ fn sweep(base: &str, out: &str, kinds: &[&str], names: &str) -> bool {
         }
     }
     fs::write(out, &tsv).unwrap();
+    println!("=== files of the calls that failed (N in C / in ox)\n{files}");
+    println!("=== another program with SQLite in C, while the journal's folder is there (each N of `once`, every 50th of `stays`)");
+    for (k, n) in &other { println!("{n}\t{k}"); }
     println!("=== calls that failed once and no statement gave an error: how many N in C, in ox\n{silent}");
     println!("=== other courses than in SQLite's C (codes of each step)\n{notes}");
-    println!("RUNS: {} of SQLite in C, {} of ox-sqlite; {bad} problems", runs[0], runs[1]);
+    println!("RUNS: {} of SQLite in C, {} of ox-sqlite; the fault happened in {} and {}; {bad} problems", runs[0], runs[1], faults[0], faults[1]);
     bad == 0
+}
+
+/// Shows that no allocation is served by the lookaside: what the connection says of it, and that
+/// there are as many allocations without the call that turns it off (both engines are built
+/// with SQLITE_OMIT_LOOKASIDE).
+fn lookaside(base: &str, c: &Case) -> usize {
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut bad = 0;
+    for ox in [false, true] {
+        let mut line = String::new();
+        for off in [true, false] {
+            LOOKASIDE_OFF.store(off, Relaxed);
+            let n = run(c, &format!("{base}/w0"), ox, "alloc", false, 0, &plain, &|_| (), false).count;
+            let d = format!("{base}/look");
+            empty(&d);
+            copy_all(Path::new(&c.seed), Path::new(&d));
+            let (said, end) = child(|said| {
+                let mut e = engine(ox);
+                assert_eq!(e.open(&format!("{d}/db"), false), 0);
+                assert_eq!(e.exec("BEGIN; UPDATE t SET a=a||'x'; SELECT count(*) FROM t, c; COMMIT"), 0);
+                let l = e.lookaside();
+                said.set(&format!("used {} hit {} miss_size {} miss_full {}", l[0], l[1], l[2], l[3]));
+            });
+            assert_eq!(end, "", "lookaside");
+            if off && !said.starts_with("used 0 hit 0 ") { bad += 1; }
+            let _ = write!(line, "{}: {said}, {n} allocations; ", if off { "turned off" } else { "as built" });
+        }
+        println!("LOOKASIDE {}/{} {}: {line}", c.sc.name, c.journal, if ox { "ox" } else { "orig" });
+    }
+    LOOKASIDE_OFF.store(true, Relaxed);
+    bad
 }
 
 // ---------------------------------------------------------------- can the check fail?
@@ -516,6 +661,27 @@ impl Engine for Bad {
     fn autocommit(&mut self) -> bool { self.0.autocommit() }
     fn close(&mut self) -> i32 { self.0.close() }
     fn memory_used(&mut self) -> i64 { self.0.memory_used() }
+    fn lookaside(&mut self) -> [i64; 4] { self.0.lookaside() }
+}
+
+/// Damage that integrity_check tells in rows, with line ends in them: the count of free pages.
+fn wrong_count(d: &str) {
+    use std::os::unix::fs::FileExt;
+    fs::OpenOptions::new().write(true).open(format!("{d}/db")).unwrap().write_all_at(&[0, 0, 0, 77], 36).unwrap();
+}
+
+/// A whole sweep with something planted: it has to end with exit 1, and with this in its output.
+fn planted_sweep(base: &str, plant: &str, kinds: &str, names: &str, want: &[&str], never: &str) -> bool {
+    let o = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["sweep", &format!("{base}/p"), &format!("{base}/p.tsv"), kinds, names, plant]).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    let good = o.status.code() == Some(1) && want.iter().all(|w| text.lines().any(|l| l.starts_with("PROBLEM ") && l.contains(w)))
+        && !text.contains("a worker ended") && (never.is_empty() || !text.contains(never));
+    let lines: Vec<_> = text.lines().filter(|l| l.starts_with("PROBLEM ") || l.starts_with("RUNS") || l.starts_with("HARNESS")).collect();
+    println!("SELFTEST {} sweep {names} {kinds} with the plant `{plant}`: exit {:?}, wanted 1 and {want:?}", if good { "ok  " } else { "FAIL" }, o.status.code());
+    for l in lines.iter().take(3).chain(lines.iter().skip(3).rev().take(2).rev()) { println!("    {}", l.chars().take(420).collect::<String>()); }
+    if !good { println!("{}", String::from_utf8_lossy(&o.stderr).lines().take(10).collect::<Vec<_>>().join("\n")); }
+    good
 }
 
 fn selftest(base: &str) -> bool {
@@ -541,6 +707,7 @@ fn selftest(base: &str) -> bool {
             use std::os::unix::fs::FileExt;
             fs::OpenOptions::new().write(true).open(format!("{d}/db")).unwrap().write_all_at(&[0xa5; 300], 1024 * 3).unwrap();
         }));
+        case(&format!("{e}: damage that is told in several rows"), "integrity_check: *** in database main ***", go(&txn, 0, &wrong_count));
         case(&format!("{e}: the attached file is an older one"), "HALF", go(&att, 0, &|d| { fs::copy(format!("{}/aux.db", att.seed), format!("{d}/aux.db")).unwrap(); }));
     }
     // the journal of a killed program is taken away: what it left must not pass
@@ -570,6 +737,13 @@ fn selftest(base: &str) -> bool {
         println!("SELFTEST {} {}: a write is left out and reported as done: {found} of {total} N noticed", if found > 0 { "ok  " } else { "FAIL" }, if ox { "ox" } else { "orig" });
         ok &= found > 0;
     }
+    // the whole way: each N, the tables, the lines, the exit code
+    ok &= planted_sweep(base, "commit", "sync", "txn/delete", &[" orig N=", " ox N=", "LOST"], "");
+    ok &= planted_sweep(base, "rows", "truncate", "txn/wal", &[" orig N=", " ox N=", "integrity_check: *** in database main ***"], "");
+    // bugs in the source of ox-sqlite (a scratch copy): its rollback leaves out a page, and it does
+    // not tell that the sync of the journal failed
+    ok &= planted_sweep(base, "ox-rollback", "write", "spill/delete", &[" ox N="], " orig N=");
+    ok &= planted_sweep(base, "ox-sync", "sync", "spill/delete", &["FEWER ERRORS"], " orig N=");
     ok
 }
 
@@ -583,7 +757,13 @@ fn main() {
     }));
     fs::create_dir_all(base).unwrap();
     let good = match a[1].as_str() {
-        "sweep" => sweep(base, &a[3], &a[4].split(',').collect::<Vec<_>>(), &a[5]),
+        "sweep" => {
+            let plant = a.get(6).map_or("", |p| p.as_str());
+            engines::plant(match plant { "ox-rollback" => 1, "ox-sync" => 2, _ => 0 });
+            let commit: &Wrap = &|e| Box::new(Bad(e, 6));
+            sweep(base, &a[3], &a[4].split(',').collect::<Vec<_>>(), &a[5], if plant == "commit" { commit } else { &plain }, if plant == "rows" { &wrong_count } else { &|_| () })
+        }
+        "names" => { ALL.iter().for_each(|s| s.journals.iter().for_each(|j| println!("{}/{j}", s.name))); true }
         "selftest" => selftest(base),
         "one" => {
             let sc = ALL.iter().find(|s| s.name == a[4]).expect("scenario");

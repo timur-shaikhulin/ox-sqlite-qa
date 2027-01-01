@@ -13,7 +13,7 @@ pub struct Scenario {
     /// the program's settings on its connection
     pub conn: &'static [&'static str],
     pub tx: &'static [&'static str],
-    /// "T": the transaction. Else a statement that changes nothing in the content
+    /// "T": the transaction. "R": one that adds `GROW` and rolls back. Else a statement that changes nothing in the content
     pub steps: &'static [&'static str],
     /// the database is first left by a program that ends in the middle of its second transaction:
     /// 1: a program with the engine under test, 2: with SQLite in C
@@ -37,6 +37,17 @@ const BASE: Scenario = Scenario {
     name: "", journals: &["delete", "wal"], first: "", seed: "", conn: SMALL, tx: TXN, steps: &["T", "T"],
     crash: 0, vfs_unix: false, aux: false,
 };
+
+/// Much more than the cache holds: the file is longer before the transaction is at its end.
+pub const GROW: &str = "INSERT INTO t(k,a,b) WITH RECURSIVE s(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM s WHERE i<60)
+  SELECT 5000000+i, 'longer', printf('%01500d', i) FROM s";
+
+/// Here no file is made shorter, in SQLite in C as well; anywhere else it is a fault of the check.
+/// (The file of the transaction that commits does not get shorter, and in DELETE mode the journal is deleted.)
+pub const NO_TRUNCATE: &[(&str, &str)] = &[
+    ("txn", "delete"), ("spill", "delete"), ("spill", "persist"), ("auto", "delete"), ("stmt", "delete"), ("ddl", "delete"),
+    ("fts", "delete"), ("attach", "delete"), ("excl", "delete"), ("unixvfs", "delete"),
+];
 
 pub const TABLES: &str = "
 CREATE TABLE c(n INTEGER NOT NULL);
@@ -84,6 +95,8 @@ pub const ALL: &[Scenario] = &[
         ],
         ..BASE
     },
+    // the transaction between the two has made the file longer, and is rolled back: it gets shorter
+    Scenario { name: "rollback", journals: &["delete", "truncate", "persist", "wal"], steps: &["T", "R", "T"], ..BASE },
     Scenario {
         name: "ddl",
         seed: "CREATE TABLE r0(x); INSERT INTO r0 VALUES(1);

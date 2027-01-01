@@ -14,6 +14,8 @@ pub trait Engine {
     fn autocommit(&mut self) -> bool;
     fn close(&mut self) -> i32;
     fn memory_used(&mut self) -> i64;
+    /// SQLITE_DBSTATUS_LOOKASIDE_: most in use, taken from it, too large for it, none free
+    fn lookaside(&mut self) -> [i64; 4];
 }
 
 pub fn int(e: &mut dyn Engine, sql: &str) -> Result<i64, i32> {
@@ -91,6 +93,7 @@ extern "C" {
     fn sqlite3_get_autocommit(db: *mut c_void) -> c_int;
     fn sqlite3_memory_used() -> i64;
     fn sqlite3_free(p: *mut c_void);
+    fn sqlite3_db_status(db: *mut c_void, op: c_int, now: *mut c_int, most: *mut c_int, reset: c_int) -> c_int;
 
     fn nth_arm(kind: c_int, n: c_long, stay: c_int, dir: *const c_char);
     fn nth_disarm();
@@ -101,6 +104,8 @@ extern "C" {
 }
 
 static REAL: std::sync::OnceLock<(extern "C" fn(c_int) -> *mut c_void, extern "C" fn(*mut c_void, c_int) -> *mut c_void)> = std::sync::OnceLock::new();
+/// Engines made from now on have no lookaside (small allocations that never reach malloc)
+pub static LOOKASIDE_OFF: AtomicBool = AtomicBool::new(false);
 static ARMED: AtomicBool = AtomicBool::new(false);
 static STAY: AtomicBool = AtomicBool::new(false);
 static AT: AtomicI64 = AtomicI64::new(0);
@@ -132,6 +137,7 @@ impl C {
             m.malloc = Some(c_malloc);
             m.realloc = Some(c_realloc);
             assert_eq!(sqlite3_config(4, &mut m as *mut MemMethods), 0); // MALLOC
+            if LOOKASIDE_OFF.load(Relaxed) { assert_eq!(sqlite3_config(13, 0 as c_int, 0 as c_int), 0); } // LOOKASIDE
             assert_eq!(sqlite3_initialize(), 0);
         });
         C(ptr::null_mut())
@@ -188,16 +194,24 @@ impl Engine for C {
         rc
     }
     fn memory_used(&mut self) -> i64 { unsafe { sqlite3_memory_used() } }
+    fn lookaside(&mut self) -> [i64; 4] {
+        [0, 4, 5, 6].map(|op| {
+            let (mut now, mut most) = (0, 0);
+            assert_eq!(unsafe { sqlite3_db_status(self.0, op, &mut now, &mut most, 0) }, 0);
+            most as i64
+        })
+    }
 }
 
 // ---------------------------------------------------------------- ox-sqlite
 
-use ox_sqlite::{sqlite3, Handle, Library, OpenFlags, Step};
+use ox_sqlite::{sqlite3, Arg, Config, DbStatus, Handle, Library, OpenFlags, Step};
 
 pub struct Ox(Library<'static>, Option<Handle<sqlite3>>);
 impl Ox {
     pub fn new() -> Ox {
         let mut l = Library::new();
+        if LOOKASIDE_OFF.load(Relaxed) { l.sqlite3_config(Config::SQLITE_CONFIG_LOOKASIDE, &mut [Arg::Int(0), Arg::Int(0)]).expect("lookaside"); }
         l.sqlite3_initialize().expect("initialize");
         Ox(l, None)
     }
@@ -243,6 +257,12 @@ impl Engine for Ox {
         match self.0.sqlite3_close(db) { Ok(()) => { self.1 = None; 0 } Err(e) => code(e) }
     }
     fn memory_used(&mut self) -> i64 { self.0.sqlite3_memory_used() }
+    fn lookaside(&mut self) -> [i64; 4] {
+        use DbStatus as S;
+        let db = self.1.expect("open");
+        [S::SQLITE_DBSTATUS_LOOKASIDE_USED, S::SQLITE_DBSTATUS_LOOKASIDE_HIT, S::SQLITE_DBSTATUS_LOOKASIDE_MISS_SIZE, S::SQLITE_DBSTATUS_LOOKASIDE_MISS_FULL]
+            .map(|op| self.0.sqlite3_db_status(db, op, 0).expect("db_status").1 as i64)
+    }
 }
 
 pub fn engine(ox: bool) -> Box<dyn Engine> { if ox { Box::new(Ox::new()) } else { Box::new(C::new()) } }
@@ -250,6 +270,14 @@ pub fn engine(ox: bool) -> Box<dyn Engine> { if ox { Box::new(Ox::new()) } else 
 // ---------------------------------------------------------------- the faults
 
 pub const KINDS: [(&str, c_int); 7] = [("alloc", 0), ("read", 1), ("write", 2), ("full", 3), ("sync", 4), ("truncate", 5), ("lie", 6)];
+
+/// A fault in the source of ox-sqlite itself (../patch_ox.sh), in this process and its children
+pub fn plant(n: i64) {
+    #[cfg(feature = "planted")]
+    ox_sqlite::nth_plant::set(n);
+    #[cfg(not(feature = "planted"))]
+    assert!(n == 0, "built without the plants");
+}
 
 /// From now on the `n`th fails (0: none does, they are only counted); `stay`: and each after it.
 pub fn arm(kind: &str, n: i64, stay: bool, dir: &str) {

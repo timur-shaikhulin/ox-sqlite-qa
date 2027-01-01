@@ -1,9 +1,10 @@
 self-test selftest -
-io-1 read,write,full,sync,truncate stmt
+io-1 read,write,full,sync,truncate stmt/delete
 io-2 read,write,full,sync,truncate spill,excl
 io-3 read,write,full,sync,truncate ddl,unixvfs
 io-4 read,write,full,sync,truncate vacuum,recover,attach,auto
 io-5 read,write,full,sync,truncate txn,autovac,fts,takeover,ckpt,mode
+io-6 read,write,full,sync,truncate stmt/wal,rollback
 alloc-1 alloc ddl
 alloc-2 alloc txn,spill,auto,stmt,vacuum,autovac,fts
-alloc-3 alloc attach,recover,takeover,ckpt,mode,excl,unixvfs
+alloc-3 alloc attach,rollback,recover,takeover,ckpt,mode,excl,unixvfs

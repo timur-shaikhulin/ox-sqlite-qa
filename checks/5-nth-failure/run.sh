@@ -17,9 +17,10 @@ oxsrc=$("$root/ci/fetch_ox_src.sh") || exit 1
 . "$root/ci/versions.env"
 [ -f "$root/build/orig/libsqlite3_orig.a" ] || "$root/ci/build_orig.sh" || exit 1
 features=
-if [ "$kinds" = alloc ]; then
-  bash "$here/patch_ox.sh" "$oxsrc" "$work/ox" || exit 1
-  oxsrc=$work/ox features=patched
+case $kinds in alloc) features=patched plants= ;; selftest) features=patched,planted plants=plants ;; esac
+if [ -n "$features" ]; then
+  bash "$here/patch_ox.sh" "$oxsrc" "$work/ox" "$plants" || exit 1
+  oxsrc=$work/ox
 fi
 ox_crate=$(realpath "$oxsrc/$OX_CRATE_DIR") || exit 1
 
@@ -34,13 +35,20 @@ ulimit -c 0
 fail=0
 if [ "$kinds" = selftest ]; then
   "$nth" selftest "$base" || fail=1
+  # every scenario in every journal mode is in the plan, once for the files and once for the memory
+  for k in alloc read,write,full,sync,truncate; do
+    while read -r n; do
+      c=$(awk -v k="$k" '$2==k{print $3}' "$here/plan.txt" | tr , '\n' | grep -cxF -e "$n" -e "${n%/*}")
+      [ "$c" = 1 ] || { echo "SELFTEST FAIL plan.txt has $n $c times for $k"; fail=1; }
+    done < <("$nth" names "$base")
+  done
 else
   tsv=$RESULTS_DIR/nth-$SHARD.tsv
   "$nth" sweep "$base" "$tsv" "$kinds" "$scenarios" >"$RESULTS_DIR/sweep.txt" 2>"$RESULTS_DIR/stderr.txt" || fail=1
   cat "$RESULTS_DIR/sweep.txt"
   echo "=== places of panics"; grep '^panic at' "$RESULTS_DIR/stderr.txt" | sort | uniq -c | sort -rn | head -n 20
   # each call on the files, for the first problems
-  grep '^PROBLEM .* ox N=' "$RESULTS_DIR/sweep.txt" | head -n 6 | sed -E 's#^PROBLEM ([^/]*)/([^/]*)/([^/]*)/([^ ]*) (orig|ox) N=([0-9]+).*#\5 \1 \2 \3 \4 \6#' |
+  grep -a '^PROBLEM .* ox N=' "$RESULTS_DIR/sweep.txt" | head -n 6 | sed -E 's#^PROBLEM ([^/]*)/([^/]*)/([^/]*)/([^ ]*) (orig|ox) N=([0-9]+).*#\5 \1 \2 \3 \4 \6#' |
     while read -r args; do
       echo "=== nth one $args"
       # shellcheck disable=SC2086

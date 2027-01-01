@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# patch_ox.sh SRC DEST: a scratch copy of ox-sqlite's checkout in which the Nth allocation can be
+# patch_ox.sh SRC DEST [plants]: a scratch copy of ox-sqlite's checkout in which the Nth allocation can be
 # made to fail. It has no public way for that (sqlite3_config takes no allocator from Rust). The
 # place is the one that SQLITE_CONFIG_MALLOC changes in C: the malloc() and realloc() below
-# sqlite3MemMalloc and sqlite3MemRealloc. Nothing else of the engine is changed.
+# sqlite3MemMalloc and sqlite3MemRealloc. Nothing else of the engine is changed, but with `plants`:
+# two bugs that the self-test switches on, to see that the check finds them.
 set -euo pipefail
 cp -r "$1" "$2"
 crate=$2/crates/ox-sqlite
@@ -52,5 +53,39 @@ pub mod nth_fault {
         if hit { FIRED.fetch_add(1, Relaxed); }
         hit
     }
+}
+EOT
+
+[ "${3:-}" = plants ] || exit 0
+python3 -I - "$crate/src/engine" <<'EOT'
+import glob, sys
+def one(fn, old, new):
+    """`old`, which is once in the body of the function `fn`"""
+    hits = [(p, t) for p in glob.glob(sys.argv[1] + "/**/*.rs", recursive=True) for t in [open(p).read()] if f"pub fn {fn}(" in t]
+    assert len(hits) == 1, (fn, len(hits))
+    path, text = hits[0]
+    start = text.index(f"pub fn {fn}("); end = text.index("\n}\n", start)
+    body = text[start:end]
+    assert body.count(old) == 1, (fn, old, body.count(old))
+    open(path, "w").write(text[:start] + body.replace(old, new) + text[end:])
+    print("planted in", fn)
+w = "call::u32_Ptr_Ptr_u32_u64(mem, rt, xWrite, id, aData, pageSize_4 as u32, pageSize_4.wrapping_mul(pgno.wrapping_sub(1) as u64))"
+one("pager_playback_one_page", "rc = " + w, "rc = if crate::nth_plant::leaves_out() { 0 } else { " + w + " }")
+for s in ("xSync, id_5, syncFlags as u32)", "xSync_2, id_7, flags)"):
+    one("syncJournal", "call::u32_Ptr_u32(mem, rt, " + s, "crate::nth_plant::hides(call::u32_Ptr_u32(mem, rt, " + s + ")")
+EOT
+cat >>"$crate/src/lib.rs" <<'EOT'
+
+#[doc(hidden)]
+#[allow(missing_docs)]
+pub mod nth_plant {
+    use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
+    static ON: AtomicI64 = AtomicI64::new(0);
+    static PAGES: AtomicI64 = AtomicI64::new(0);
+    pub fn set(n: i64) { ON.store(n, Relaxed) }
+    /// 1: of the pages that a rollback writes back, each fifth is left out
+    pub(crate) fn leaves_out() -> bool { ON.load(Relaxed) == 1 && PAGES.fetch_add(1, Relaxed) % 5 == 4 }
+    /// 2: the sync of the journal failed, and that is not told
+    pub(crate) fn hides(rc: u32) -> u32 { if ON.load(Relaxed) == 2 { 0 } else { rc } }
 }
 EOT
