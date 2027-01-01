@@ -7,7 +7,8 @@
 #   renamed/  the tests once more with ox-rusqlite itself, without the stand-in:
 #             `rusqlite = { package = "ox-rusqlite", ... }`, as a program switches.
 #             The stand-in accepts every feature of rusqlite, so it would hide one
-#             that is missing.
+#             that is missing. Those that ox-rusqlite refuses by its document are
+#             taken out of the project first (rename.py).
 # Both are compared with rusqlite's results in the same way.
 #
 # What a project's file here may set besides: DOC_ARGS, NO_DOCS, NO_RENAME.
