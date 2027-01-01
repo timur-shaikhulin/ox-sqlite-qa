@@ -1,0 +1,13 @@
+[package]
+name = "nth"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# ox-sqlite is the scratch copy whose allocations can be failed (see ../patch_ox.sh)
+patched = []
+
+[profile.release]
+debug = 1
+
+[workspace]
