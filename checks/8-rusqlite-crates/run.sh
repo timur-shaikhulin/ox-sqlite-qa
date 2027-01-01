@@ -21,6 +21,13 @@ compare() { # PART: the xml files of PART against each other, added to the shard
   cp "$RESULTS_DIR/$1/$SHARD-$1.tsv" "$RESULTS_DIR/"
 }
 
+only_engine() { # BUILD ENGINE: was BUILD made with that engine, and with no other?
+  local deps; deps=$(ls "$work/target-$1/debug/deps" | grep -oE '^lib(ox_rusqlite|ox_sqlite|libsqlite3_sys)-.*rlib$' | sed -E 's/^lib//; s/-.*//' | sort -u | tr '\n' ' ')
+  echo "$1 was built with: $deps"
+  case "$2:$deps" in "orig:libsqlite3_sys "|"ox:ox_rusqlite ox_sqlite ") ;; *) echo "that is not $2 alone"; failed=1 ;; esac
+}
+if [ -f "$RESULTS_DIR/ox-1.xml" ]; then only_engine orig orig; only_engine ox ox; fi
+
 if [ "$NO_DOCS" = 0 ]; then
   echo "== the examples in the documentation"
   mkdir -p "$RESULTS_DIR/docs/all"
@@ -32,20 +39,20 @@ if [ "$NO_DOCS" = 0 ]; then
       python3 -I "$here/doc_xml.py" "$log" "$RESULTS_DIR/docs/$e-$round.xml" || { tail -60 "$log"; failed=1; }
     done
   done
-  [ "$failed" = 1 ] || compare docs
+  [ ! -f "$RESULTS_DIR/docs/ox-$ROUNDS.xml" ] || compare docs
 fi
 
 if [ "$NO_RENAME" = 0 ]; then
   echo "== ox-rusqlite by its own name, without the stand-in"
   mkdir -p "$RESULTS_DIR/renamed/all"
-  cp "$here/rename.py" "$work/tools/"
+  as tee "$work/tools/rename.py" <"$here/rename.py" >/dev/null # ($work is that user's now)
   as mkdir "$work/renamed"
   as cp -r "$work/src" "$work/renamed/project"
   as python3 -I "$work/tools/rename.py" "$work/renamed/project" "$work/ox-crates/ox-rusqlite"
   log="$RESULTS_DIR/build-renamed.log"
   if cargo_in renamed 7200 nextest run ${ARGS[@]+"${ARGS[@]}"} --no-run >"$log" 2>&1; then
     tail -3 "$log"
-    cargo_in renamed 600 tree -e normal --prefix none 2>/dev/null | grep -E '^(ox-)?(rusqlite|sqlite|libsqlite3-sys) v' | sort -u | sed -E 's/ \(.*//' || true
+    only_engine renamed ox
     for round in $(seq "$ROUNDS"); do
       as rm -f "$work/junit.xml"
       cargo_in renamed 5400 nextest run ${ARGS[@]+"${ARGS[@]}"} "${run[@]}" >"$RESULTS_DIR/run-renamed-$round.log" 2>&1 || true
@@ -53,7 +60,7 @@ if [ "$NO_RENAME" = 0 ]; then
       cp "$RESULTS_DIR/orig-$round.xml" "$RESULTS_DIR/renamed/"
       cp "$work/junit.xml" "$RESULTS_DIR/renamed/ox-$round.xml" || { tail -40 "$RESULTS_DIR/run-renamed-$round.log"; failed=1; }
     done
-    [ "$failed" = 1 ] || compare renamed
+    [ ! -f "$RESULTS_DIR/renamed/ox-$ROUNDS.xml" ] || compare renamed
   else
     echo "== does not build with ox-rusqlite by its own name:"
     grep -A 14 -E '^error' "$log" | head -200 || true
