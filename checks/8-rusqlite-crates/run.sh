@@ -13,6 +13,14 @@
 #
 # What a project's file here may set besides: DOC_ARGS, NO_DOCS, NO_RENAME.
 DOC_ARGS=() NO_DOCS=0 NO_RENAME=0
+# Unlike check 8, no test here may differ: one that does, or runs on one side only, fails
+# the check, also if check 8's script ends early because ox-rusqlite does not build.
+differences() {
+  local rc=$?
+  if grep -E '^(DIFF|ONLY)' "$RESULTS_DIR/$SHARD"*.tsv; then echo "== there are differences"; [ "$rc" != 0 ] || rc=1; fi
+  exit "$rc"
+}
+trap differences EXIT
 . "$(dirname "$0")/../8-real-projects/run.sh" # (it uses $0: this folder's projects)
 
 failed=0
