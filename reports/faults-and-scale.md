@@ -46,4 +46,4 @@
 
 ## Remaining gaps
 
-- Fine-grained Nth-allocation (`sqlite3_test_control`) and Nth-syscall custom VFS fault-injection shims (read/write/sync/truncate) are not yet automated and can be added in a follow-up PR.
+- The Nth allocation, read, write, sync and truncate are now done for each N, every night: `checks/5-nth-failure` (run 53180222621 on ox-sqlite 0.2.1: none found). Not done there: failures of open, delete, rename, locks, `stat`, `mkdir`, `rmdir` and `mmap`; two faults at different places in one run; a loss of power after a failed sync; a second connection at the same time; Windows and macOS. Its README has the whole list.
