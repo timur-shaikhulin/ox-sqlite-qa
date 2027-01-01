@@ -22,9 +22,9 @@ compare() { # PART: the xml files of PART against each other, added to the shard
 }
 
 only_engine() { # BUILD ENGINE: was BUILD made with that engine, and with no other?
-  local deps; deps=$(ls "$work/target-$1/debug/deps" | grep -oE '^lib(ox_rusqlite|ox_sqlite|libsqlite3_sys)-.*rlib$' | sed -E 's/^lib//; s/-.*//' | sort -u | tr '\n' ' ')
+  local deps; deps=$({ grep -oE 'Compiling (ox-rusqlite|ox-sqlite|libsqlite3-sys) ' "$RESULTS_DIR/build-$1.log" || true; } | cut -d' ' -f2 | sort -u | tr '\n' ' ')
   echo "$1 was built with: $deps"
-  case "$2:$deps" in "orig:libsqlite3_sys "|"ox:ox_rusqlite ox_sqlite ") ;; *) echo "that is not $2 alone"; failed=1 ;; esac
+  case "$2:$deps" in "orig:libsqlite3-sys "|"ox:ox-rusqlite ox-sqlite ") ;; *) echo "that is not $2 alone"; failed=1 ;; esac
 }
 if [ -f "$RESULTS_DIR/ox-1.xml" ]; then only_engine orig orig; only_engine ox ox; fi
 
