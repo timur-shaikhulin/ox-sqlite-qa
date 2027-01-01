@@ -1,0 +1,8 @@
+deadpool-sqlite
+r2d2_sqlite
+refinery
+rusqlite_migration
+rusqlite_migration-fk-off
+rustyline
+serde_rusqlite
+tokio-rusqlite
