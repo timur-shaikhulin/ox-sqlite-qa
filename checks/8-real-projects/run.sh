@@ -65,6 +65,10 @@ crates=$(realpath "$oxsrc/$(dirname "$OX_CRATE_DIR")")
 [ -f "$root/build/orig/libsqlite3_orig.a" ] || "$root/ci/build_orig.sh"
 cp "$root/build/orig/libsqlite3_orig.a" "$work/lib/libsqlite3.a"
 cp -r "$crates" "$work/ox-crates"
+# SCRATCH ONLY, a planted bug: each integer that a program reads is one too high with ox-rusqlite
+planted="$work/ox-crates/ox-rusqlite/src/lib.rs"
+sed -i 's/Value::Integer(l1::column_int64(l, self.stmt, i))/Value::Integer(l1::column_int64(l, self.stmt, i).wrapping_add(1))/' "$planted"
+echo "planted: $(grep -c 'self.stmt, i).wrapping_add(1)' "$planted")"
 cp "$here/standin.py" "$work/tools/"
 [ "$OLD_API" = 0 ] || cp "$here"/old_api.* "$work/tools/"
 
