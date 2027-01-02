@@ -7,7 +7,7 @@ All of them are in [check 8](../8-real-projects/README.md) too, which is large a
 - the examples in their documentation;
 - ox-rusqlite by its own name (`rusqlite = { package = "ox-rusqlite", ... }`), without our crate that stands in for rusqlite and accepts every feature;
 - r2d2_sqlite's release for rusqlite 0.44;
-- refinery's 28 tests of SQLite. They are compiled only with its feature `rusqlite`, which `rusqlite-bundled` does not turn on, so check 8 runs only tests of refinery that open no database (its project file still has to be corrected);
+- refinery's 28 tests of SQLite. They are compiled only with its feature `rusqlite`, which `rusqlite-bundled` does not turn on (check 8 left them out for that reason until 2027-01-02);
 - rusqlite_migration with foreign keys off (`rusqlite_migration-fk-off`). Three of its tests expect that and fail with both engines otherwise, because SQLite is built here as in rusqlite's `bundled` feature, with foreign keys on.
 
 ## Results
