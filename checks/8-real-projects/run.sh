@@ -65,6 +65,12 @@ crates=$(realpath "$oxsrc/$(dirname "$OX_CRATE_DIR")")
 [ -f "$root/build/orig/libsqlite3_orig.a" ] || "$root/ci/build_orig.sh"
 cp "$root/build/orig/libsqlite3_orig.a" "$work/lib/libsqlite3.a"
 cp -r "$crates" "$work/ox-crates"
+# "orig" is ox-sqlite 0.2.2 here, "ox" the version after it
+OLD=cf2d32a0a6ef93e418fc6b28b337fb41c8cc8438
+git init -q "$work/old-src"; git -C "$work/old-src" fetch -q --depth 1 https://github.com/timur-shaikhulin/ox-sqlite "$OLD"
+git -C "$work/old-src" checkout -q FETCH_HEAD
+cp -r "$work/old-src/$(dirname "$OX_CRATE_DIR")" "$work/ox-crates-old"
+echo "VERSIONS orig=$(git -C "$work/old-src" rev-parse HEAD) ox=$(git -C "$oxsrc" rev-parse HEAD); column_value in ox-rusqlite: $(grep -c 'l.column_value' "$work/ox-crates-old/ox-rusqlite/src/lib.rs" || true) $(grep -c 'l.column_value' "$work/ox-crates/ox-rusqlite/src/lib.rs" || true)"
 cp "$here/standin.py" "$work/tools/"
 [ "$OLD_API" = 0 ] || cp "$here"/old_api.* "$work/tools/"
 
@@ -114,13 +120,13 @@ done
 engine_setup() { # ENGINE: a copy of the project whose rusqlite is the stand-in
   local inner
   case $1 in
-    orig) inner="version:$ORIG_RUSQLITE" ;;
+    orig) inner="path:$work/ox-crates-old/ox-rusqlite" ;;
     ox) inner="path:$work/ox-crates/ox-rusqlite" ;;
   esac
   # (the settings are in a folder above the project: cargo gives no --config to nextest)
   as mkdir "$1" && as cp -r src "$1/project" && cd "$work/$1/project/$DIR" \
     && { [ -f Cargo.lock ] || as cargo generate-lockfile; } \
-    && as python3 -I "$work/tools/standin.py" "$1" "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" ${SYS:+"sys=$SYS"} ${ARRAY:+"array=$ARRAY"} $OX_FEATURES
+    && as python3 -I "$work/tools/standin.py" ox "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" ${SYS:+"sys=$SYS"} ${ARRAY:+"array=$ARRAY"} $OX_FEATURES
 }
 cargo_in() { # ENGINE SECONDS COMMAND...: cargo with the stand-in in place
   local e=$1 limit=$2; shift 2
@@ -195,7 +201,8 @@ sudo -n apt-get install -y -qq gdb >/dev/null 2>&1 || true; command -v gdb || ec
 ) &
 watcher=$!
 for round in $(seq "$ROUNDS"); do
-  for e in orig ox; do
+  order="orig ox"; [ $((round % 2)) = 1 ] || order="ox orig"
+  for e in $order; do
     as rm -f "$work/junit.xml"
     begin=$SECONDS rc=0
     cargo_in $e 5400 nextest run ${ARGS[@]+"${ARGS[@]}"} "${run[@]}" >"$RESULTS_DIR/run-$e-$round.log" 2>&1 || rc=$?
@@ -216,6 +223,6 @@ for e in "orig","ox":
     for f in glob.glob(f"{sys.argv[1]}/{e}-*.xml"):
         t+=[(float(c.get("time")),f.split("/")[-1],c.get("name").split("::")[-1]) for c in E.parse(f).iter("testcase")]
     t.sort(reverse=True)
-    print(f"TIMES {e}: {len(t)} runs, over 9 s: {sum(x[0]>9 for x in t)}, over 60 s: {sum(x[0]>60 for x in t)}, over 180 s: {sum(x[0]>180 for x in t)}, median {t[len(t)//2][0]:.1f}; longest:"," ".join(f"{x[0]:.1f}" for x in t[:25]))
+    print(f"TIMES {dict(orig='0.2.2',ox='0.2.3')[e]}: {len(t)} runs, over 9 s: {sum(x[0]>9 for x in t)}, over 60 s: {sum(x[0]>60 for x in t)}, over 180 s: {sum(x[0]>180 for x in t)}, median {t[len(t)//2][0]:.1f}; longest:"," ".join(f"{x[0]:.1f}" for x in t[:60] if x[0]>7), "| late in rounds:", " ".join(x[1][:-4].split("-")[1] for x in t if x[0]>9))
 P
 cat "$RESULTS_DIR"/stack-*.txt 2>/dev/null | head -1500 || true
