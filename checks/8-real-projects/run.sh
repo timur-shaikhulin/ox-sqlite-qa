@@ -225,4 +225,17 @@ for e in "orig","ox":
     t.sort(reverse=True)
     print(f"TIMES {dict(orig='0.2.2',ox='0.2.3')[e]}: {len(t)} runs, over 9 s: {sum(x[0]>9 for x in t)}, over 60 s: {sum(x[0]>60 for x in t)}, over 180 s: {sum(x[0]>180 for x in t)}, median {t[len(t)//2][0]:.1f}; longest:"," ".join(f"{x[0]:.1f}" for x in t[:60] if x[0]>7), "| late in rounds:", " ".join(x[1][:-4].split("-")[1] for x in t if x[0]>9))
 P
-cat "$RESULTS_DIR"/stack-*.txt 2>/dev/null | head -1500 || true
+cat "$RESULTS_DIR"/stack-*.txt 2>/dev/null | head -150 || true
+python3 -I - <<'P'
+import statistics as s
+rows=[l.split() for l in open("/tmp/qa-backlog.txt") if l.startswith("RUN")]
+for r in rows: print(*r)
+for v in "0.2.2","0.2.3":
+    x=[(int(r[2]),int(r[3]),int(r[4]),int(r[5]),int(r[6]),float(r[7])) for r in rows if r[1]==v]
+    if not x: print("SUM",v,"nothing"); continue
+    q=lambda i: [sorted(r[i] for r in x)[k*(len(x)-1)//4] for k in range(5)]
+    print(f"SUM {v}: {len(x)} runs, late (over 4.5 s to end) {sum(r[5]>4.5 for r in x)}, 5 s steps in all {sum(round(r[5]/5) for r in x)}; quartiles: operations {q(0)}, working at the loop's end {q(1)}, hooks added {q(2)}, refused {q(3)}, working at the test's end {q(4)}, s to end {q(5)}")
+    for a,b in (0,0),(1,2),(3,5),(6,10),(11,20),(21,40),(41,80),(81,2000):
+        y=[r for r in x if a<=r[4]<=b]
+        if y: print(f"BIN {v} backlog {a}-{b}: {len(y)} runs, {sum(r[5]>4.5 for r in y)} late, 5 s steps {sum(round(r[5]/5) for r in y)}")
+P
