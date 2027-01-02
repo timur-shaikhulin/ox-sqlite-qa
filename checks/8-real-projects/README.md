@@ -78,7 +78,7 @@ The times are of all tests, added up. The tests are debug builds, in which ox-sq
 | [r2d2_sqlite](https://github.com/ivanceras/r2d2-sqlite) | 10 | 10 |  | 0.1 | 0.1 |
 | [reedline-locks](https://github.com/nushell/reedline) | 3618 | 3618 |  | 22.6 | 23.3 |
 | [reedline](https://github.com/nushell/reedline) | 3618 | 3617 | 1: reason 4 | 27.9 | 28.5 |
-| [refinery](https://github.com/rust-db/refinery) | 23 | 23 |  | 0.3 | 0.3 |
+| [refinery](https://github.com/rust-db/refinery) | 23 | 23 | now 54 tests, all the same (see "Do the tests notice a wrong result?") | 0.3 | 0.3 |
 | [rtk](https://github.com/rtk-ai/rtk) | 3699 | 3696 | 1: ox-sqlite#216; 1 DIFF and 1 FLAKY: races in the tests, which use no database (below) | 284.9 | 321.3 |
 | [rusqlite_migration](https://github.com/cljoly/rusqlite_migration) | 89 | 86 | 3 BOTH | 0.5 | 0.8 |
 | [rust4pm](https://github.com/aarkue/rust4pm) | 71 | 71 |  | 0.7 | 1.4 |
@@ -124,6 +124,24 @@ glean's `pings_get_submitted_on_disabled_ping_schedule` failed once with ox-sqli
 msime's `concurrent_closes_return_only_once_every_idle_connection_has_closed` ended in a timeout once with ox-sqlite in the run of 0.2.32. Two threads open a new database at the same time, and msime's code reads and then writes in one savepoint. When the other thread writes in between, that is "database is locked" (`SQLITE_BUSY` or `SQLITE_BUSY_SNAPSHOT`), which no busy timeout waits for; the test's other thread then waits for ever. With the steps in a fixed order both engines answer the same. In a small program that only repeats this first opening it failed with both, but far more often with ox-sqlite: 5 failures in 8,698 rounds with SQLite, 368 in 8,093 with ox-sqlite (run 52520838447). A program with such a race may see it for the first time after the switch; `BEGIN IMMEDIATE` avoids it.
 
 From 0.2.32 to 0.2.33, which is also from rusqlite 0.43 to 0.44, no difference outside msime came or went, except the races named above.
+
+### Do the tests notice a wrong result?
+
+A project whose tests read nothing from the database passes with any engine. So all projects ran once with a bug planted in a scratch copy of ox-rusqlite 0.2.2: each integer that a program reads is one too high (run 53218273337). sqlite-hashes does not compile. Of the other 68 projects, tests of 61 fail with the bug that do not fail without it. The other seven ran again with a bug in something else (run 53228232825), and each of them noticed it:
+
+| Project | Why it did not notice the wrong integers | The other bug | Tests that notice it |
+|---|---|---|--:|
+| refinery | its tests of SQLite were not compiled: they need its feature `rusqlite`, which `rusqlite-bundled` does not turn on | the same bug, with that feature | 17 of 54 |
+| findomain | reads only texts | the last byte of each text and blob read is another one | 4 of 14 |
+| ludusavi | reads only texts | the same | 3 of 591 |
+| garage | its metadata are texts and blobs; no test depends on a number of rows from SQL | the same | 48 of 54 |
+| kingfisher | SQLite only writes the files; the project reads them with a parser of its own | each integer given as a parameter is one too high | 2 of 27 |
+| oha | only writes, and checks the number of rows written | one changed row too many is reported | 1 of 50 |
+| tokio-rusqlite | reads no value; its tests are about errors, closing and numbers of changed rows | the same | 2 of 14 |
+
+Only refinery's entry was wrong. Until then it ran 23 tests that open no database; now it runs 54, of which 28 use SQLite, and all are the same with ox-sqlite 0.2.2. The tables of full runs here are from before that.
+
+The bugs say that a project's tests see such a mistake, not that they would see every one. Where few tests notice a bug, as with ludusavi (3 of 591), the others do not use the database.
 
 ### Projects written for an older rusqlite
 
