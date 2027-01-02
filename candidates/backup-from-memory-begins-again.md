@@ -1,8 +1,8 @@
 **Likelihood:** Feature 1 × Data 2 × Defaults 3 = 6 (`likelihood:low`)
-**SQLite version:** SQLITE_VERSION
-**ox-sqlite commit:** OX_COMMIT
+**SQLite version:** 2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985
+**ox-sqlite commit:** 475ed050c07a9209a9850140823111cf127604e3
 **Found by check:** 6 variant hunt (programs through the Rust API on both engines)
-**Refuted by a fresh agent:** REFUTED
+**Refuted by a fresh agent:** attempted and failed (12 kinds of statement between steps; sources in memory, temporary, files and WAL files; SQLite's code: a commit that changed no page restarts nothing)
 
 ## Minimal reproduction
 
@@ -43,7 +43,7 @@ Kept as the case `write_between_steps` of `checks/6-database-copies` in ox-sqlit
 
 ## Why a user would hit this
 
-A program that saves its in-memory database a few pages at a time while it goes on working. Every `UPDATE` or `DELETE` that matches no row, and every empty write transaction, between two steps makes the copy begin again; if there is one between any two steps, the backup never ends. The copy itself is right when it does end, and a source that is a file is not affected.
+A program that saves its in-memory database a few pages at a time while it goes on working. Every `UPDATE` or `DELETE` that matches no row, every `INSERT OR IGNORE` that is ignored, and every empty write transaction between two steps makes the copy begin again; if there is one between any two steps, and a step is less than the whole database, the backup never ends. (After a write that does change something the original begins again too.) The copy itself is right when it does end, and a source that is a file is not affected, a temporary database (`""`) is.
 
 ## Suspected area
 
