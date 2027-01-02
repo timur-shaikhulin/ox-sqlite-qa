@@ -2,7 +2,7 @@
 **SQLite version:** 2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985
 **ox-sqlite commit:** 92a0470cbd698812d4404bcd9a37878d480af940
 **Found by check:** 6 variant hunt (programs through the Rust API on both engines)
-**Refuted by a fresh agent:** PENDING
+**Refuted by a fresh agent:** attempted and failed (journal modes DELETE, PERSIST and WAL, attached databases, BEGIN and SAVEPOINT, eight kinds of write; SQLite documents that writes of the source's own connection update the copy)
 
 ## Minimal reproduction
 
@@ -30,7 +30,7 @@ Kept as the cases `step_in_begin_journal` and `step_in_begin_wal` of `checks/6-d
 "UPDATE t SET b=1 WHERE a=-1": More 42 of 102
 ```
 
-With a write before every step the backup is done after 5 more steps.
+With such a write before every step the backup is done after 6 steps in all.
 
 ## Actual (ox-sqlite)
 
@@ -40,11 +40,11 @@ With a write before every step the backup is done after 5 more steps.
 "UPDATE t SET b=1 WHERE a=-1": More 82 of 102
 ```
 
-With a write before every step it is not done after 100.
+With such a write before every step it is not done after 100.
 
 ## Why a user would hit this
 
-A program that saves its database file a few pages at a time while it goes on writing with the same connection, and makes a step inside a transaction it has opened and not yet used. The original follows the writes of the source's own connection and goes on; ox-rusqlite begins the copy again. If that is so at every step, and a step is less than the whole database, the backup never ends. The copy is right when it does end. Steps outside a transaction, or in one that has read something, are not affected.
+A program that saves its database file a few pages at a time while it goes on writing with the same connection, and makes a step inside a transaction it has opened and not yet used. The original follows the writes of the source's own connection and goes on; ox-rusqlite begins the copy again. If that is so at every step, and a step is less than the whole database, the backup never ends. The copy is right when it does end. A step in a transaction that has read the source database goes on as it should, and so does one outside a transaction, unless the step before was inside such a one or another statement of the connection is running that does not read the source.
 
 ## Suspected area
 
