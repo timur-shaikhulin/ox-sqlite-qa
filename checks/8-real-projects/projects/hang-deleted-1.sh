@@ -1,9 +1,9 @@
 # Scratch: one test of ai-memory as 16 copies, many rounds. Does it hang, and is it the deleted folder?
 . "$here/projects/ai-memory.sh"
-ARGS=(-p ai-memory-mcp)
+ARGS=(-p ai-memory-mcp --ignore-default-filter)
 FILTER='test(/sustained_copy_/)'
 THREADS=8
-ROUNDS=12
+ROUNDS=25
 TIMEOUT=200
 prepare() {
   python3 -I -c '

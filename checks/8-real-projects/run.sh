@@ -174,6 +174,26 @@ T
 run=(--profile qa --tool-config-file "qa:$work/nextest.toml" --no-tests fail)
 [ -z "$THREADS" ] || run+=(--test-threads "$THREADS")
 [ -z "$FILTER" ] || run+=(-E "$FILTER")
+sudo -n apt-get install -y -qq gdb >/dev/null 2>&1 || true; command -v gdb || echo "no gdb"
+( # the stacks of all threads of a test that runs for 45 s, and again after 150 s
+  n=0
+  while sleep 5; do
+    for p in $(pgrep -u tests -f 'sustained_copy_[0-9]+ ' || true); do
+      [ "$(cat "/proc/$p/comm" 2>/dev/null)" != cargo-nextest ] || continue
+      s=$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' ') || continue
+      for at in 45 150; do
+        [ "${s:-0}" -ge $at ] && [ ! -e "$RESULTS_DIR/stack-$p-$at.txt" ] && [ $n -lt 16 ] || continue
+        n=$((n+1))
+        { echo "== STACK pid $p after $s s: $(tr '\0' ' ' <"/proc/$p/cmdline" | cut -c1-200)"
+          for t in /proc/$p/task/*; do echo "wchan $(basename $t) $(cat $t/comm) $(sudo -n cat $t/wchan)"; done
+          sudo -n ls -l /proc/$p/fd | grep -E 'tmp' | sed 's/.* //' | sort | uniq -c
+          sudo -n timeout 60 gdb -batch -p "$p" -ex 'set pagination off' -ex 'thread apply all bt 45' 2>/dev/null | grep -E '^(Thread|#)' | cut -c1-230
+        } >"$RESULTS_DIR/stack-$p-$at.txt" 2>&1 || true
+      done
+    done
+  done
+) &
+watcher=$!
 for round in $(seq "$ROUNDS"); do
   for e in orig ox; do
     as rm -f "$work/junit.xml"
@@ -187,6 +207,7 @@ for round in $(seq "$ROUNDS"); do
   done
 done
 python3 -I "$here/compare.py" "$SHARD" "$RESULTS_DIR" "$ROUNDS" "$RESULTS_DIR"
+kill $watcher 2>/dev/null || true
 python3 -I - "$RESULTS_DIR" <<'P'
 import sys,glob,re
 import xml.etree.ElementTree as E
@@ -197,3 +218,4 @@ for e in "orig","ox":
     t.sort(reverse=True)
     print(f"TIMES {e}: {len(t)} runs, over 9 s: {sum(x[0]>9 for x in t)}, over 60 s: {sum(x[0]>60 for x in t)}, over 180 s: {sum(x[0]>180 for x in t)}, median {t[len(t)//2][0]:.1f}; longest:"," ".join(f"{x[0]:.1f}" for x in t[:25]))
 P
+cat "$RESULTS_DIR"/stack-*.txt 2>/dev/null | head -1500 || true
