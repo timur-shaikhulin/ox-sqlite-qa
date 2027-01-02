@@ -43,6 +43,30 @@ fn value(v: Result<ValueRef<'_>>) -> String {
     }
 }
 
+/// What a changeset of a session without changes, read inside a BEGIN, leaves
+/// of the file's locks: whether another connection can write, and then this one.
+fn session_without_changes(dir: &str, journal: &str) -> Result<String> {
+    let open = || -> Result<Connection> {
+        let c = Connection::open(format!("{dir}/a.db"))?;
+        c.busy_timeout(std::time::Duration::ZERO)?;
+        Ok(c)
+    };
+    let (c, other) = (open()?, open()?);
+    c.execute_batch(&format!("PRAGMA journal_mode={journal}; CREATE TABLE t(id INTEGER PRIMARY KEY, a); INSERT INTO t VALUES(1,1); BEGIN"))?;
+    let mut session = Session::new(&c)?;
+    session.attach(None::<&str>)?;
+    let mut set = vec![];
+    session.changeset_strm(&mut set)?;
+    Ok(format!(
+        "changeset of {} bytes, state {:?}, other writes: {}, this writes: {}, commit: {}",
+        set.len(),
+        c.transaction_state(None::<&str>)?,
+        outcome(other.execute("INSERT INTO t VALUES(2,2)", [])),
+        outcome(c.execute("INSERT INTO t VALUES(3,3)", [])),
+        outcome(c.execute_batch("COMMIT")),
+    ))
+}
+
 /// What a pre-update hook is told of a change.
 fn change(case: &PreUpdateCase) -> String {
     let mut s = String::new();
@@ -330,7 +354,7 @@ fn hooks_in_order() -> Result<String> {
     Ok(said(&log) + " " + &rows(&c, &["t"])?)
 }
 
-fn run(case: &str) -> Result<String> {
+fn run(case: &str, dir: &str) -> Result<String> {
     Ok(match case {
         "control_version" => rusqlite::version().to_string(),
         "preupdate_values" => preupdate(SCHEMA, CHANGES)?,
@@ -432,6 +456,8 @@ fn run(case: &str) -> Result<String> {
             }
             out
         }
+        "session_without_changes_wal" => session_without_changes(dir, "WAL")?,
+        "session_without_changes_journal" => session_without_changes(dir, "DELETE")?,
         "session_random" => session_random()?,
         _ => panic!("no such case"),
     })
@@ -447,7 +473,7 @@ fn main() {
         time(&case).expect("setup");
         return;
     }
-    match run(&case) {
+    match run(&case, &std::env::args().nth(2).expect("a directory")) {
         Ok(s) => println!("{s}"),
         Err(e) => println!("setup: {e:?}"),
     }
