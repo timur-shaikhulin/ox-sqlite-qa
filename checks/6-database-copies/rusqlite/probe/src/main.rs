@@ -213,6 +213,20 @@ fn answer(case: &str, dir: &str, seed: Option<u64>) -> Result<String> {
     let words: Vec<&str> = case.split('_').collect();
     match words[..] {
         ["control", "version"] => Connection::open_in_memory()?.query_row("SELECT sqlite_source_id()", [], |r| r.get(0)),
+        // (what is left after each step: a statement that changes nothing is
+        // no reason to begin again, one that does is)
+        ["write", "between", "steps"] => {
+            let (from, mut to) = (Connection::open_in_memory()?, Connection::open_in_memory()?);
+            from.execute_batch("CREATE TABLE t(a,b); WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<400) INSERT INTO t SELECT i, zeroblob(900) FROM n")?;
+            let (backup, mut out) = (Backup::new(&from, &mut to)?, String::new());
+            for sql in ["", "UPDATE t SET b=1 WHERE a=-1", "DELETE FROM t WHERE a=-1", "BEGIN IMMEDIATE; COMMIT", "UPDATE t SET b=1 WHERE a=1"] {
+                from.execute_batch(sql)?;
+                let step = backup.step(20)?;
+                let p = backup.progress();
+                let _ = write!(out, "{sql:?}: {step:?} {} of {}; ", p.remaining, p.pagecount);
+            }
+            Ok(out)
+        }
         ["random", "backup"] => {
             let one = |s: u64| -> Result<String> {
                 let d = format!("{dir}/{s}");

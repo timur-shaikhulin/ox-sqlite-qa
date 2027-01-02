@@ -105,7 +105,7 @@ SAME: the same result in both rounds with both engines. DIFF: steady on both, an
 
 Of the 594: 294 are reason 1, 2 are reason 2, 98 are reason 3 (all msime), 198 are reason 4, 1 is ox-sqlite#216 and 1 is a race in a test of rtk. Of the 7 FLAKY, 4 are reason 3; the other three are named below.
 
-All full runs. The first four had the same 39,405 tests and rusqlite 0.43; the last has rusqlite 0.44.0 and a newer serde_rusqlite with 3 tests more:
+All full runs. The first four had the same 39,405 tests and rusqlite 0.43; 0.2.33 has rusqlite 0.44.0 and a newer serde_rusqlite with 3 tests more; the last two have refinery's 31 tests more (see below):
 
 | oxlift | Run | SAME | DIFF | FLAKY | BOTH |
 |---|---|--:|--:|--:|--:|
@@ -114,6 +114,8 @@ All full runs. The first four had the same 39,405 tests and rusqlite 0.43; the l
 | 0.2.31 | 52429880149 | 38,798 | 595 | 5 | 7 |
 | 0.2.32 | 52504653999 | 38,796 | 592 | 10 | 7 |
 | 0.2.33 | 52961053693 | 38,800 | 594 | 7 | 7 |
+| 0.2.35 (ox-sqlite 0.2.2) | 53229661829 | 38,835 | 592 | 5 | 7 |
+| 0.2.36 (ox-sqlite 475ed05, before 0.2.3) | 53237971132 | 38,830 | 594 | 8 | 7 |
 
 Since 0.2.23, 43 more of msime's tests that count allocations differ (47 more in 0.2.24 already). Without msime it is 506 DIFF then and 495 now. From 0.2.31 to 0.2.32 no difference outside msime came or went, except rtk's race named below. Gone are the eight differences of ai-memory, three of kache, and the unsteady tests of imessage-exporter (ox-sqlite#221).
 
@@ -124,6 +126,10 @@ glean's `pings_get_submitted_on_disabled_ping_schedule` failed once with ox-sqli
 msime's `concurrent_closes_return_only_once_every_idle_connection_has_closed` ended in a timeout once with ox-sqlite in the run of 0.2.32. Two threads open a new database at the same time, and msime's code reads and then writes in one savepoint. When the other thread writes in between, that is "database is locked" (`SQLITE_BUSY` or `SQLITE_BUSY_SNAPSHOT`), which no busy timeout waits for; the test's other thread then waits for ever. With the steps in a fixed order both engines answer the same. In a small program that only repeats this first opening it failed with both, but far more often with ox-sqlite: 5 failures in 8,698 rounds with SQLite, 368 in 8,093 with ox-sqlite (run 52520838447). A program with such a race may see it for the first time after the switch; `BEGIN IMMEDIATE` avoids it.
 
 From 0.2.32 to 0.2.33, which is also from rusqlite 0.43 to 0.44, no difference outside msime came or went, except the races named above.
+
+From 0.2.35 to 0.2.36 the differences outside msime are one test of ai-memory, which the next paragraph explains, and the three tests of application-services named above, which failed with the original SQLite and passed with ox-sqlite.
+
+ai-memory's `sustained_per_session_isolation_holds_under_continuous_traffic` can end late with ox-sqlite, or not within the limit of 180 seconds. That is a documented limitation of ox-sqlite and not a wrong result: the test deletes the folder of its database while writes are still queued, and each of these writes then waits the whole busy timeout of five seconds. So the time grows in steps of five seconds with the number of writes left, and that depends much on the machine. Repeated 400 times per job, it took more than 9 seconds (it needs 6 to 8) in 0, 0, 14 and 9 runs with ox-sqlite 0.2.2 (run 53248304298) and in 12, 7 and 16 with 475ed05 (run 53248302673), the longest 600 seconds, where the job's limit stopped it. With SQLite, and with ox-sqlite when the folder is kept, it never did. In ai-memory-locks, `large_session_prompts_match_the_old_full_load_path` also ran into the limit once, with 0.2.35 on a slow machine.
 
 ### Do the tests notice a wrong result?
 
@@ -139,7 +145,7 @@ A project whose tests read nothing from the database passes with any engine. So 
 | oha | only writes, and checks the number of rows written | one changed row too many is reported | 1 of 50 |
 | tokio-rusqlite | reads no value; its tests are about errors, closing and numbers of changed rows | the same | 2 of 14 |
 
-Only refinery's entry was wrong. Until then it ran 23 tests that open no database; now it runs 54, of which 28 use SQLite, and all are the same with ox-sqlite 0.2.2. The tables of full runs here are from before that.
+Only refinery's entry was wrong. Until then it ran 23 tests that open no database; now it runs 54, of which 28 use SQLite, and all are the same with ox-sqlite 0.2.2. The first table here and the full runs up to 0.2.33 are from before that.
 
 The bugs say that a project's tests see such a mistake, not that they would see every one. Where few tests notice a bug, as with ludusavi (3 of 591), the others do not use the database.
 
