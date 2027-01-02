@@ -67,6 +67,25 @@ fn session_without_changes(dir: &str, journal: &str) -> Result<String> {
     ))
 }
 
+/// What a changeset of a session whose table was dropped, asked for a second
+/// time and inside a BEGIN, leaves locked: whether another connection can commit.
+fn session_of_a_dropped_table(dir: &str) -> Result<String> {
+    let open = || -> Result<Connection> {
+        let c = Connection::open(format!("{dir}/a.db"))?;
+        c.busy_timeout(std::time::Duration::ZERO)?;
+        Ok(c)
+    };
+    let (c, other) = (open()?, open()?);
+    c.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY); CREATE TABLE gone(x PRIMARY KEY)")?;
+    let mut session = Session::new(&c)?;
+    session.attach(None::<&str>)?;
+    c.execute_batch("INSERT INTO gone VALUES(1); DROP TABLE gone")?;
+    let first = outcome(session.changeset().map(|_| 0));
+    c.execute_batch("BEGIN")?;
+    let second = outcome(session.changeset().map(|_| 0));
+    Ok(format!("changeset: {first}, in BEGIN: {second}, state {:?}, other writes: {}", c.transaction_state(None::<&str>)?, outcome(other.execute("INSERT INTO t VALUES(2)", []))))
+}
+
 /// What a pre-update hook is told of a change.
 fn change(case: &PreUpdateCase) -> String {
     let mut s = String::new();
@@ -458,6 +477,7 @@ fn run(case: &str, dir: &str) -> Result<String> {
         }
         "session_without_changes_wal" => session_without_changes(dir, "WAL")?,
         "session_without_changes_journal" => session_without_changes(dir, "DELETE")?,
+        "session_of_a_dropped_table" => session_of_a_dropped_table(dir)?,
         "session_random" => session_random()?,
         _ => panic!("no such case"),
     })

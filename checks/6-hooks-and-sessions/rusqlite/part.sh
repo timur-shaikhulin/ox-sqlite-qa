@@ -99,7 +99,8 @@ cases="control_version
   preupdate_values preupdate_in_triggers hooks_in_order hook_removed progress_stops
   authorizer_denies trace_events
   session_records session_applies session_conflicts session_random
-  session_without_changes_wal session_without_changes_journal"
+  session_without_changes_wal session_without_changes_journal
+  session_of_a_dropped_table"
 times="time_preupdate_update time_preupdate_insert time_preupdate_delete
   time_preupdate_update_all_values time_preupdate_insert_all_values
   time_preupdate_delete_all_values time_preupdate_update_large_unread
