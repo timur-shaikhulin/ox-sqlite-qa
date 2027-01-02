@@ -51,7 +51,7 @@ fn sustained_copy() {
     drop(rt);
     let (note, end) = QA_NOTE.lock().expect("note").take().expect("a note");
     let exe = std::env::current_exe().expect("exe");
-    let version = if exe.to_string_lossy().contains("target-orig") { "0.2.2" } else { "0.2.3" };
+    let version = if exe.to_string_lossy().contains("target-orig") { "orig" } else { "ox" };
     let line = format!("RUN {version} {note} {:.2}\\n", end.elapsed().as_secs_f64());
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/qa-backlog.txt").expect("log");
     std::io::Write::write_all(&mut f, line.as_bytes()).expect("log");

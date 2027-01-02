@@ -65,12 +65,13 @@ crates=$(realpath "$oxsrc/$(dirname "$OX_CRATE_DIR")")
 [ -f "$root/build/orig/libsqlite3_orig.a" ] || "$root/ci/build_orig.sh"
 cp "$root/build/orig/libsqlite3_orig.a" "$work/lib/libsqlite3.a"
 cp -r "$crates" "$work/ox-crates"
-# "orig" is ox-sqlite 0.2.2 here, "ox" the version after it
-OLD=cf2d32a0a6ef93e418fc6b28b337fb41c8cc8438
+# "orig" is ox-sqlite 0.2.3 here, or SQLite in C if the shard says AGAINST=C; "ox" is the version to come
+AGAINST=${AGAINST:-0.2.3}
+OLD=f75db9ba7414bae36b1e16e22b81ec732896dfdb
 git init -q "$work/old-src"; git -C "$work/old-src" fetch -q --depth 1 https://github.com/timur-shaikhulin/ox-sqlite "$OLD"
 git -C "$work/old-src" checkout -q FETCH_HEAD
 cp -r "$work/old-src/$(dirname "$OX_CRATE_DIR")" "$work/ox-crates-old"
-echo "VERSIONS orig=$(git -C "$work/old-src" rev-parse HEAD) ox=$(git -C "$oxsrc" rev-parse HEAD); column_value in ox-rusqlite: $(grep -c 'l.column_value' "$work/ox-crates-old/ox-rusqlite/src/lib.rs" || true) $(grep -c 'l.column_value' "$work/ox-crates/ox-rusqlite/src/lib.rs" || true)"
+echo "VERSIONS against $AGAINST; 0.2.3=$(git -C "$work/old-src" rev-parse HEAD) ox=$(git -C "$oxsrc" rev-parse HEAD); is_nameless in posix.rs: $(grep -c is_nameless "$work/ox-crates-old/ox-sqlite/src/crt/posix.rs" || true) $(grep -c is_nameless "$work/ox-crates/ox-sqlite/src/crt/posix.rs" || true)"
 cp "$here/standin.py" "$work/tools/"
 [ "$OLD_API" = 0 ] || cp "$here"/old_api.* "$work/tools/"
 
@@ -118,15 +119,15 @@ done
 [ "$OLD_API" = 0 ] || as python3 -I "$work/tools/old_api.py" src
 
 engine_setup() { # ENGINE: a copy of the project whose rusqlite is the stand-in
-  local inner
+  local inner kind=ox
   case $1 in
-    orig) inner="path:$work/ox-crates-old/ox-rusqlite" ;;
+    orig) if [ "$AGAINST" = C ]; then inner="version:$ORIG_RUSQLITE" kind=orig; else inner="path:$work/ox-crates-old/ox-rusqlite"; fi ;;
     ox) inner="path:$work/ox-crates/ox-rusqlite" ;;
   esac
   # (the settings are in a folder above the project: cargo gives no --config to nextest)
   as mkdir "$1" && as cp -r src "$1/project" && cd "$work/$1/project/$DIR" \
     && { [ -f Cargo.lock ] || as cargo generate-lockfile; } \
-    && as python3 -I "$work/tools/standin.py" ox "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" ${SYS:+"sys=$SYS"} ${ARRAY:+"array=$ARRAY"} $OX_FEATURES
+    && as python3 -I "$work/tools/standin.py" $kind "$inner" "$work/standin-$1" "$work/$1/.cargo/config.toml" ${SYS:+"sys=$SYS"} ${ARRAY:+"array=$ARRAY"} $OX_FEATURES
 }
 cargo_in() { # ENGINE SECONDS COMMAND...: cargo with the stand-in in place
   local e=$1 limit=$2; shift 2
@@ -215,7 +216,7 @@ for round in $(seq "$ROUNDS"); do
 done
 python3 -I "$here/compare.py" "$SHARD" "$RESULTS_DIR" "$ROUNDS" "$RESULTS_DIR"
 kill $watcher 2>/dev/null || true
-python3 -I - "$RESULTS_DIR" <<'P'
+python3 -I - "$RESULTS_DIR" "$AGAINST" <<'P'
 import sys,glob,re
 import xml.etree.ElementTree as E
 for e in "orig","ox":
@@ -223,15 +224,15 @@ for e in "orig","ox":
     for f in glob.glob(f"{sys.argv[1]}/{e}-*.xml"):
         t+=[(float(c.get("time")),f.split("/")[-1],c.get("name").split("::")[-1]) for c in E.parse(f).iter("testcase")]
     t.sort(reverse=True)
-    print(f"TIMES {dict(orig='0.2.2',ox='0.2.3')[e]}: {len(t)} runs, over 9 s: {sum(x[0]>9 for x in t)}, over 60 s: {sum(x[0]>60 for x in t)}, over 180 s: {sum(x[0]>180 for x in t)}, median {t[len(t)//2][0]:.1f}; longest:"," ".join(f"{x[0]:.1f}" for x in t[:60] if x[0]>7), "| late in rounds:", " ".join(x[1][:-4].split("-")[1] for x in t if x[0]>9))
+    print(f"TIMES {dict(orig=sys.argv[2],ox='new')[e]}: {len(t)} runs, over 9 s: {sum(x[0]>9 for x in t)}, over 60 s: {sum(x[0]>60 for x in t)}, over 180 s: {sum(x[0]>180 for x in t)}, median {t[len(t)//2][0]:.1f}; longest:"," ".join(f"{x[0]:.1f}" for x in t[:60] if x[0]>7), "| late in rounds:", " ".join(x[1][:-4].split("-")[1] for x in t if x[0]>9))
 P
 cat "$RESULTS_DIR"/stack-*.txt 2>/dev/null | head -150 || true
-python3 -I - <<'P'
-import statistics as s
+python3 -I - "$AGAINST" <<'P'
+import sys
 rows=[l.split() for l in open("/tmp/qa-backlog.txt") if l.startswith("RUN")]
 for r in rows: print(*r)
-for v in "0.2.2","0.2.3":
-    x=[(int(r[2]),int(r[3]),int(r[4]),int(r[5]),int(r[6]),float(r[7])) for r in rows if r[1]==v]
+for v in "orig","ox":
+    x=[(int(r[2]),int(r[3]),int(r[4]),int(r[5]),int(r[6]),float(r[7])) for r in rows if r[1]==v]; v=dict(orig=sys.argv[1],ox="new")[v]
     if not x: print("SUM",v,"nothing"); continue
     q=lambda i: [sorted(r[i] for r in x)[k*(len(x)-1)//4] for k in range(5)]
     print(f"SUM {v}: {len(x)} runs, late (over 4.5 s to end) {sum(r[5]>4.5 for r in x)}, 5 s steps in all {sum(round(r[5]/5) for r in x)}; quartiles: operations {q(0)}, working at the loop's end {q(1)}, hooks added {q(2)}, refused {q(3)}, working at the test's end {q(4)}, s to end {q(5)}")
