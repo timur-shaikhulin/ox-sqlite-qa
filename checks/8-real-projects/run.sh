@@ -187,3 +187,13 @@ for round in $(seq "$ROUNDS"); do
   done
 done
 python3 -I "$here/compare.py" "$SHARD" "$RESULTS_DIR" "$ROUNDS" "$RESULTS_DIR"
+python3 -I - "$RESULTS_DIR" <<'P'
+import sys,glob,re
+import xml.etree.ElementTree as E
+for e in "orig","ox":
+    t=[]
+    for f in glob.glob(f"{sys.argv[1]}/{e}-*.xml"):
+        t+=[(float(c.get("time")),f.split("/")[-1],c.get("name").split("::")[-1]) for c in E.parse(f).iter("testcase")]
+    t.sort(reverse=True)
+    print(f"TIMES {e}: {len(t)} runs, over 9 s: {sum(x[0]>9 for x in t)}, over 60 s: {sum(x[0]>60 for x in t)}, over 180 s: {sum(x[0]>180 for x in t)}, median {t[len(t)//2][0]:.1f}; longest:"," ".join(f"{x[0]:.1f}" for x in t[:25]))
+P
