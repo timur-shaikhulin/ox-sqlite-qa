@@ -227,6 +227,56 @@ fn answer(case: &str, dir: &str, seed: Option<u64>) -> Result<String> {
             }
             Ok(out)
         }
+        // (each step in a BEGIN that has read nothing, after a write of the
+        // source's own connection: no reason to begin again. After another
+        // connection's write it is)
+        ["step", "in", "begin", journal] => {
+            let (from, other) = (Connection::open(format!("{dir}/a.db"))?, Connection::open(format!("{dir}/a.db"))?);
+            let mut to = Connection::open_in_memory()?;
+            from.execute_batch(&format!("PRAGMA journal_mode={}; CREATE TABLE t(a,b); WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<400) INSERT INTO t SELECT i, zeroblob(900) FROM n", if journal == "wal" { "WAL" } else { "DELETE" }))?;
+            let (backup, mut out) = (Backup::new(&from, &mut to)?, String::new());
+            let step = |by: &Connection, sql: &str| -> Result<(StepResult, String)> {
+                by.execute_batch(sql)?;
+                from.execute_batch("BEGIN")?;
+                let step = backup.step(20)?;
+                from.execute_batch("COMMIT")?;
+                let p = backup.progress();
+                Ok((step, format!("{step:?} {} of {}; ", p.remaining, p.pagecount)))
+            };
+            for (by, who, sql) in [(&from, "own", ""), (&from, "own", "UPDATE t SET b=1 WHERE a=1"), (&from, "own", "UPDATE t SET b=1 WHERE a=-1"), (&other, "other", "UPDATE t SET b=2 WHERE a=2")] {
+                let _ = write!(out, "{who} {sql:?}: {}", step(by, sql)?.1);
+            }
+            let mut steps = 1;
+            while steps < 100 && step(&from, "UPDATE t SET b=1 WHERE a=1")?.0 != StepResult::Done {
+                steps += 1;
+            }
+            let _ = write!(out, "then a write before each step: {}", if steps < 100 { format!("done after {steps}") } else { "not done after 100".into() });
+            Ok(out)
+        }
+        // (between two steps a transaction larger than the page cache, rolled
+        // back, or one row that breaks a constraint. In WAL mode one may begin
+        // again after it: only the end is told)
+        [what @ ("rollback" | "constraint"), "between", "steps", journal] => {
+            let (from, mut to) = (Connection::open(format!("{dir}/a.db"))?, Connection::open_in_memory()?);
+            from.execute_batch(&format!("PRAGMA journal_mode={}; CREATE TABLE t(a INTEGER PRIMARY KEY,b); WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2000) INSERT INTO t SELECT i, zeroblob(3000) FROM n", if journal == "wal" { "WAL" } else { "DELETE" }))?;
+            let end = {
+                let backup = Backup::new(&from, &mut to)?;
+                backup.step(1000)?;
+                if what == "rollback" {
+                    from.execute_batch("BEGIN; UPDATE t SET b=zeroblob(3001); ROLLBACK")?;
+                } else {
+                    from.execute_batch("INSERT INTO t VALUES(5000,1),(1,1)").unwrap_err();
+                }
+                loop {
+                    match backup.step(1000) {
+                        Ok(StepResult::More) => {}
+                        Ok(r) => break format!("{r:?}"),
+                        Err(e) => break e.to_string(),
+                    }
+                }
+            };
+            Ok(format!("{end}, the copy is {}", if content(&to, "main") == content(&from, "main") { "the source" } else { "another" }))
+        }
         ["random", "backup"] => {
             let one = |s: u64| -> Result<String> {
                 let d = format!("{dir}/{s}");
