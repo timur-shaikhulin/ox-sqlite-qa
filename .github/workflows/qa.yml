@@ -18,8 +18,9 @@ on:
 permissions:
   contents: read
 
+# (the event is part of the group: a push to main does not cancel a full run under way there)
 concurrency:
-  group: qa-${{ github.ref }}
+  group: qa-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -189,9 +190,11 @@ jobs:
         run: ci/merge_gate.sh
 
   # Outside pull requests: is every difference a known bug? A release of ox-sqlite looks for
-  # this job by its name (its commit) and does not merge without it.
+  # this job by its name (its commit) and does not merge without it. So only a full run has that
+  # name: on main, by schedule or started by hand. A push leaves out the checks marked "not on
+  # push", and another branch may have other checks.
   verdict:
-    name: Checked ${{ needs.plan.outputs.ox_commit }}
+    name: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Checked' || 'Checked in part' }} ${{ needs.plan.outputs.ox_commit }}
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.selftest.result == 'success' && needs.collect.result == 'success' }}
     needs: [selftest, plan, collect]
     runs-on: ubuntu-24.04
